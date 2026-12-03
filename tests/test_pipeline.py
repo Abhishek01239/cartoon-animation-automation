@@ -149,6 +149,7 @@ class PipelineTests(unittest.TestCase):
     def test_youtube_auth_url_and_code_extraction(self) -> None:
         url = youtube_auth.build_authorization_url("client-id")
         self.assertIn("youtube.upload", url)
+        self.assertIn("yt-analytics.readonly", url)
         self.assertIn("access_type=offline", url)
         self.assertEqual(youtube_auth.extract_code("http://localhost:8080/?code=abc123&scope=x"), "abc123")
         self.assertEqual(youtube_auth.extract_code("plain-code"), "plain-code")
