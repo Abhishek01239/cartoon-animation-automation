@@ -1,9 +1,11 @@
-data/*.json
-!data/temp/
-!data/videos/
-src/*.json
-!src/config.py
 __pycache__/
 *.pyc
-.mvenv/
+.venv/
 .env
+temp/*
+!temp/.gitkeep
+output/*
+!output/.gitkeep
+assets/ANIMATION_LIBRARY/OUTPUT/*
+*.blend1
+.DS_Store
