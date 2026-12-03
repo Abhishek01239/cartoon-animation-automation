@@ -1,0 +1,244 @@
+name: Cartoon Animation Automation
+
+on:
+  workflow_dispatch:
+    inputs:
+      genre:
+        description: Story genre
+        required: true
+        default: adventure
+        type: choice
+        options:
+          - comedy
+          - adventure
+          - mystery
+          - horror
+          - fantasy
+          - emotional
+          - educational
+      duration_minutes:
+        description: Video duration
+        required: true
+        default: "1"
+        type: choice
+        options:
+          - "1"
+          - "3"
+          - "5"
+          - "10"
+      sample_story:
+        description: Use the bundled sample story instead of Groq (smoke test)
+        required: false
+        default: false
+        type: boolean
+      publish_to_youtube:
+        description: Publish the QC-passed cartoon to YouTube
+        required: false
+        default: true
+        type: boolean
+      youtube_privacy:
+        description: YouTube privacy status
+        required: true
+        default: private
+        type: choice
+        options:
+          - private
+          - unlisted
+          - public
+  schedule:
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Prepare story, voices and audio
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      scene_ids: ${{ steps.scene_ids.outputs.scene_ids }}
+      title: ${{ steps.scene_ids.outputs.title }}
+    env:
+      GENRE: ${{ inputs.genre || 'adventure' }}
+      DURATION_MINUTES: ${{ inputs.duration_minutes || '1' }}
+      SAMPLE_STORY: ${{ inputs.sample_story || false }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GROQ_MODEL: ${{ vars.GROQ_MODEL || 'llama-3.3-70b-versatile' }}
+      PIPER_MODEL: ${{ github.workspace }}/temp/piper/en_US-lessac-medium.onnx
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install system tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt piper-tts
+
+      - name: Cache Piper voice model
+        uses: actions/cache@v4
+        with:
+          path: temp/piper
+          key: piper-en-us-lessac-medium-v1
+
+      - name: Download Piper fallback voice if needed
+        run: |
+          mkdir -p temp/piper
+          if [ ! -f temp/piper/en_US-lessac-medium.onnx ]; then
+            curl -L --fail -o temp/piper/en_US-lessac-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx
+            curl -L --fail -o temp/piper/en_US-lessac-medium.onnx.json https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json
+          fi
+
+      - name: Generate starter assets if library is empty
+        run: python scripts/generate_starter_assets.py --if-empty
+
+      - name: Prepare production inputs
+        run: |
+          SAMPLE_ARG=""
+          if [ "$SAMPLE_STORY" = "true" ]; then
+            SAMPLE_ARG="--sample-story"
+          fi
+          python scripts/main.py --prepare-only --genre "$GENRE" --duration-minutes "$DURATION_MINUTES" $SAMPLE_ARG
+
+      - name: Export scene matrix
+        id: scene_ids
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          plan = json.loads(Path('temp/plan.json').read_text())
+          scene_ids = [scene['id'] for scene in plan['scenes']]
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              out.write(f"scene_ids={json.dumps(scene_ids)}\n")
+              out.write(f"title={plan.get('title','cartoon')}\n")
+          PY
+
+      - name: Upload production inputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-inputs
+          if-no-files-found: error
+          path: |
+            temp/plan.json
+            temp/story.json
+            temp/dialogue.json
+            temp/audio.json
+            temp/lip_sync.json
+            temp/asset_catalog.json
+            temp/scene_ids.json
+            temp/dialogue/
+            temp/audio/
+            assets/ANIMATION_LIBRARY/
+
+  render-scenes:
+    name: Render ${{ matrix.scene_id }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        scene_id: ${{ fromJSON(needs.prepare.outputs.scene_ids) }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download production inputs
+        uses: actions/download-artifact@v4
+        with:
+          name: production-inputs
+          path: .
+
+      - name: Install Blender and FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender ffmpeg
+          blender --version
+          ffmpeg -version | head -1
+
+      - name: Render scene
+        run: python3 scripts/render_engine.py --plan temp/plan.json --scene-id "${{ matrix.scene_id }}" --work-dir temp --retries 2
+
+      - name: Upload rendered scene
+        uses: actions/upload-artifact@v4
+        with:
+          name: scene-${{ matrix.scene_id }}
+          if-no-files-found: error
+          path: temp/scenes/${{ matrix.scene_id }}.mp4
+
+  combine:
+    name: Combine, quality-check and publish artifact
+    needs: [prepare, render-scenes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+      CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+      CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+      PUBLISH_YOUTUBE: ${{ inputs.publish_to_youtube || vars.YOUTUBE_PUBLISH || 'false' }}
+      YOUTUBE_PRIVACY: ${{ inputs.youtube_privacy || vars.YOUTUBE_PRIVACY_STATUS || 'private' }}
+      YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+      YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+      YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+      YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+      YOUTUBE_CLIENT_SECRET_JSON: ${{ secrets.YOUTUBE_CLIENT_SECRET_JSON }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install FFmpeg and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Download production inputs
+        uses: actions/download-artifact@v4
+        with:
+          name: production-inputs
+          path: .
+
+      - name: Download rendered scenes
+        uses: actions/download-artifact@v4
+        with:
+          pattern: scene-*
+          path: temp/scenes
+          merge-multiple: true
+
+      - name: Combine scenes, run QC and publish
+        run: |
+          YOUTUBE_ARG=""
+          if [ "$PUBLISH_YOUTUBE" = "true" ]; then
+            YOUTUBE_ARG="--publish-youtube --youtube-privacy $YOUTUBE_PRIVACY"
+          fi
+          python scripts/main.py --combine-only --upload-cloudinary $YOUTUBE_ARG
+
+      - name: Upload final video and production report
+        uses: actions/upload-artifact@v4
+        with:
+          name: final-cartoon
+          if-no-files-found: error
+          path: |
+            output/*.mp4
+            output/production_report.json
+            output/production_report.md
+            output/cloudinary.json
+            output/youtube_upload.json
