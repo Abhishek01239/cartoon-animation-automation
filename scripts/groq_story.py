@@ -61,7 +61,14 @@ def _call_groq(messages: list[dict[str, str]], *, model: str, temperature: float
         raise RuntimeError(f"Unexpected Groq response shape: {str(data)[:500]}") from exc
 
 
-def build_prompt(*, genre: str, duration_seconds: int, catalog: dict[str, Any], avoid_titles: list[str] | None = None) -> list[dict[str, str]]:
+def build_prompt(
+    *,
+    genre: str,
+    duration_seconds: int,
+    catalog: dict[str, Any],
+    avoid_titles: list[str] | None = None,
+    rl_guidance: str | None = None,
+) -> list[dict[str, str]]:
     summary = catalog_summary(catalog)
     scene_count = max(3, min(18, round(duration_seconds / 18)))
     system = (
@@ -76,6 +83,8 @@ Use about {scene_count} scenes. Prefer characters, backgrounds, objects and effe
 
 Avoid these previous titles and near-duplicate plots:
 {json.dumps(avoid_titles or [], indent=2)}
+
+{rl_guidance or ""}
 
 Return JSON with exactly this structure:
 {{
@@ -118,6 +127,7 @@ def generate_story(
     catalog: dict[str, Any],
     settings: dict[str, Any] | None = None,
     avoid_titles: list[str] | None = None,
+    rl_guidance: str | None = None,
 ) -> dict[str, Any]:
     genre = genre.strip().lower()
     if genre not in GENRES:
@@ -128,7 +138,13 @@ def generate_story(
     endpoint = str(groq_settings.get("endpoint") or DEFAULT_ENDPOINT)
     temperature = float(groq_settings.get("temperature") or 0.85)
     max_tokens = int(groq_settings.get("max_tokens") or 7000)
-    messages = build_prompt(genre=genre, duration_seconds=duration_seconds, catalog=catalog, avoid_titles=avoid_titles)
+    messages = build_prompt(
+        genre=genre,
+        duration_seconds=duration_seconds,
+        catalog=catalog,
+        avoid_titles=avoid_titles,
+        rl_guidance=rl_guidance,
+    )
     content = _call_groq(messages, model=model, temperature=temperature, max_tokens=max_tokens, endpoint=endpoint)
     try:
         return validate_story(_extract_json(content))

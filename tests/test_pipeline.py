@@ -19,6 +19,7 @@ import asset_manager  # noqa: E402
 import generate_starter_assets  # noqa: E402
 import groq_story  # noqa: E402
 import lip_sync  # noqa: E402
+import rl_feedback  # noqa: E402
 import scene_planner  # noqa: E402
 import sound_engine  # noqa: E402
 import sprite_extractor  # noqa: E402
@@ -153,6 +154,81 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("access_type=offline", url)
         self.assertEqual(youtube_auth.extract_code("http://localhost:8080/?code=abc123&scope=x"), "abc123")
         self.assertEqual(youtube_auth.extract_code("plain-code"), "plain-code")
+
+    def test_rl_feedback_learns_from_analytics(self) -> None:
+        story = json.loads((PROJECT_ROOT / "config" / "sample_story.json").read_text(encoding="utf-8"))
+        plan = scene_planner.build_render_plan(story, self.catalog, self.settings, target_duration=12)
+        attrs = rl_feedback.extract_attributes(plan)
+        self.assertIn("adventure", attrs["genre"])
+        self.assertIn("walking", attrs["action"])
+        self.assertIn("forests", attrs["first_background_category"])
+
+        reward = rl_feedback.compute_reward(
+            {
+                "views": 1000,
+                "averageViewPercentage": 80,
+                "likes": 100,
+                "comments": 20,
+                "shares": 10,
+                "subscribersGained": 5,
+            }
+        )
+        self.assertGreater(reward, 0.6)
+
+        history = [
+            {
+                "video_id": "good-video",
+                "published_at": "2026-12-01T00:00:00Z",
+                "attributes": {"genre": ["comedy"], "action": ["jumping"], "first_background_category": ["fantasy"]},
+                "scored": False,
+            },
+            {
+                "video_id": "weak-video",
+                "published_at": "2026-12-01T00:00:00Z",
+                "attributes": {"genre": ["horror"], "action": ["sleeping"], "first_background_category": ["bedrooms"]},
+                "scored": False,
+            },
+        ]
+        state = rl_feedback.default_state()
+        now = rl_feedback._parse_dt("2026-12-05T00:00:00Z")
+        state = rl_feedback.update_state_from_history(
+            history,
+            state,
+            now=now,
+            analytics_by_video={
+                "good-video": {"views": 5000, "averageViewPercentage": 85, "likes": 400, "comments": 50, "shares": 25, "subscribersGained": 8},
+                "weak-video": {"views": 20, "averageViewPercentage": 15, "likes": 0, "comments": 0, "shares": 0, "subscribersGained": 0},
+            },
+        )
+        self.assertEqual(state["total_scored"], 2)
+        guidance = rl_feedback.build_guidance(state, self.settings, requested_genre="auto")
+        self.assertIn("comedy", guidance)
+        self.assertIn("jumping", guidance)
+
+        class FakeResponse:
+            status_code = 200
+            text = ""
+
+            def json(self):
+                return {
+                    "columnHeaders": [{"name": "video"}, {"name": "views"}, {"name": "averageViewPercentage"}],
+                    "rows": [["good-video", 5000, 85]],
+                }
+
+        class FakeSession:
+            def get(self, url, **kwargs):
+                self.url = url
+                self.params = kwargs.get("params")
+                return FakeResponse()
+
+        analytics = rl_feedback.fetch_video_analytics(
+            ["good-video"],
+            access_token="token",
+            session=FakeSession(),
+            start_date="2026-12-01",
+            end_date="2026-12-05",
+        )
+        self.assertEqual(analytics["good-video"]["views"], 5000)
 
     def test_groq_requires_key(self) -> None:
         with patch.dict(os.environ, {}, clear=True):

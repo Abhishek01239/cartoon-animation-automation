@@ -22,6 +22,7 @@ from groq_story import generate_story, load_story_file  # noqa: E402
 from lip_sync import build_lip_sync  # noqa: E402
 from quality_control import run_qc, write_report  # noqa: E402
 from render_engine import render_all, render_scene  # noqa: E402
+from rl_feedback import guidance_and_genre, record_upload, refresh_from_analytics, rl_settings  # noqa: E402
 from scene_planner import build_render_plan, load_json, write_json  # noqa: E402
 from sound_engine import prepare_audio  # noqa: E402
 from video_editor import combine  # noqa: E402
@@ -95,13 +96,20 @@ def prepare(args: argparse.Namespace, settings: dict[str, Any], work_dir: Path) 
         log("story", "Loading sample story for a local smoke test")
         story = load_story_file(PROJECT_ROOT / "config" / "sample_story.json")
     else:
-        log("story", f"Generating {args.genre} story with Groq")
+        rl_guidance = None
+        story_genre = args.genre
+        if rl_settings(settings)["enabled"] and not args.no_rl:
+            rl_guidance, story_genre, rl_refresh = guidance_and_genre(settings, requested_genre=args.genre)
+            log("rl", f"Analytics refresh: {rl_refresh}; story genre: {story_genre}")
+            write_json({"refresh": rl_refresh, "genre": story_genre, "guidance": rl_guidance}, work_dir / "rl_guidance.json")
+        log("story", f"Generating {story_genre} story with Groq")
         story = generate_story(
-            genre=args.genre,
+            genre=story_genre,
             duration_seconds=duration_seconds,
             catalog=catalog,
             settings=settings,
             avoid_titles=_load_history(work_dir),
+            rl_guidance=rl_guidance,
         )
         _append_history(work_dir, story)
     write_json(story, work_dir / "story.json")
@@ -183,6 +191,17 @@ def combine_and_qc(args: argparse.Namespace, settings: dict[str, Any], work_dir:
     if not report.get("passed"):
         raise RuntimeError(f"Quality control failed. See {output_dir / 'production_report.md'}")
 
+    if rl_settings(settings)["enabled"] and not args.no_rl:
+        try:
+            rl_refresh = refresh_from_analytics(settings)
+            report["rl_refresh"] = rl_refresh
+            log("rl", f"Analytics refresh before publish: {rl_refresh}")
+            write_report(report, output_dir / "production_report.json", output_dir / "production_report.md")
+            write_report(report, work_dir / "production_report.json", work_dir / "production_report.md")
+        except Exception as exc:
+            report["rl_refresh"] = {"status": "refresh_failed", "error": str(exc)}
+            log("rl", f"Analytics refresh skipped: {exc}")
+
     youtube_result: dict[str, Any]
     if _youtube_enabled(args, settings):
         log("youtube", "Publishing finished video to YouTube")
@@ -199,6 +218,11 @@ def combine_and_qc(args: argparse.Namespace, settings: dict[str, Any], work_dir:
         write_json(youtube_result, output_dir / "youtube_upload.json")
         write_json(youtube_result, work_dir / "youtube_upload.json")
         report["youtube"] = youtube_result
+        if rl_settings(settings)["enabled"] and not args.no_rl:
+            rl_record = record_upload(plan, youtube_result, settings)
+            if rl_record:
+                report["rl_recorded_video_id"] = rl_record["video_id"]
+                log("rl", f"Recorded upload for future Analytics learning: {rl_record['video_id']}")
         write_report(report, output_dir / "production_report.json", output_dir / "production_report.md")
         write_report(report, work_dir / "production_report.json", work_dir / "production_report.md")
         log("youtube", f"Uploaded {youtube_result.get('url')}")
@@ -212,7 +236,7 @@ def combine_and_qc(args: argparse.Namespace, settings: dict[str, Any], work_dir:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run the automated 2D cartoon production pipeline")
-    parser.add_argument("--genre", default="adventure", choices=["comedy", "adventure", "mystery", "horror", "fantasy", "emotional", "educational"])
+    parser.add_argument("--genre", default="auto", choices=["auto", "comedy", "adventure", "mystery", "horror", "fantasy", "emotional", "educational"])
     parser.add_argument("--duration-minutes", type=int, default=1, choices=[1, 3, 5, 10])
     parser.add_argument("--duration-seconds", type=int, help="Override duration in seconds (mainly for smoke tests)")
     parser.add_argument("--story-file", help="Use a local story JSON instead of Groq")
@@ -227,6 +251,7 @@ def main() -> int:
     parser.add_argument("--work-dir", default="")
     parser.add_argument("--output", default="")
     parser.add_argument("--upload-cloudinary", action="store_true")
+    parser.add_argument("--no-rl", action="store_true", help="Disable reinforcement-learning Analytics feedback for this run")
     parser.add_argument("--publish-youtube", action="store_true", help="Publish the QC-passed final video to YouTube")
     parser.add_argument("--youtube-privacy", choices=["private", "unlisted", "public"], default="", help="Override YouTube privacy status")
     args = parser.parse_args()

@@ -25,6 +25,14 @@
     "default_blender_binary": "blender",
     "retries": 2
   },
+  "rl": {
+    "enabled": true,
+    "history_path": "data/rl_history.json",
+    "state_path": "data/rl_state.json",
+    "min_age_hours": 72,
+    "exploration_rate": 0.2,
+    "exploration_weight": 0.35
+  },
   "video": {
     "fps": 30,
     "height": 1920,

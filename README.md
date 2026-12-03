@@ -137,6 +137,14 @@ The publisher uploads only after the production QC report passes. It builds the 
 
 Instead of `YOUTUBE_TOKEN_JSON`, the publisher also accepts `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` and `YOUTUBE_REFRESH_TOKEN` as separate secrets. If the OAuth consent screen is in Testing mode, refresh tokens expire after 7 days; publish the OAuth app to production for long-lived refresh tokens.
 
+## Reinforcement-learning feedback
+
+When RL is enabled in `config/settings.json`, every successful YouTube upload is recorded in `data/rl_history.json` with the story attributes that produced it: genre, characters, actions, opening action/background, expressions, camera moves, music mood, sound effects and duration bucket. On later runs the pipeline reads YouTube Analytics for uploads older than 72 hours, converts watched percentage, views, likes, comments, shares and subscribers gained into a reward, and updates `data/rl_state.json`.
+
+Future Groq story prompts receive the learned preferences: proven attributes are favoured, weak attributes are avoided, and a 20% exploration rate keeps fresh variations in the mix. With workflow genre `auto`, RL also chooses the next genre. This is a bandit-style feedback loop over production choices; it does not retrain Groq or Blender and does not guarantee views.
+
+For GitHub Actions persistence, the workflow must be allowed to commit `data/rl_history.json` and `data/rl_state.json` back to the repository after the combine job. The included workflow does this with `contents: write` permission.
+
 Long videos are split into scene render jobs. A 10-minute video can still be expensive on GitHub-hosted runners because Blender renders every frame; keep scene counts reasonable and expect the matrix jobs to be the bottleneck.
 
 ## Adding your own assets
