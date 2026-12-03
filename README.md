@@ -18,6 +18,7 @@ The pipeline is designed for GitHub Actions: a prepare job creates the story/pla
 - **FFmpeg production** (`scripts/video_editor.py`): crossfades scenes, delays dialogue/SFX to the timeline, loops music under dialogue, loudness-normalizes, limits peaks, and encodes H.264/AAC MP4.
 - **Quality control** (`scripts/quality_control.py`): checks missing assets, positions, scene format/duration, black/blank frames, silent dialogue, audio licences, final codec/resolution/FPS, loudness and duration sync. It writes JSON and Markdown production reports.
 - **Cloudinary** (`scripts/cloudinary_upload.py`): optional signed upload when Cloudinary secrets are present; otherwise the GitHub artifact remains the delivery route.
+- **YouTube publishing** (`scripts/youtube_publisher.py`): after QC passes, uploads the finished MP4 with the YouTube Data API v3 resumable-upload protocol using OAuth refresh-token credentials from environment variables. It writes `output/youtube_upload.json` with the video id/URL and never logs secret values.
 
 ## Repository layout
 
@@ -43,6 +44,8 @@ cartoon-animation-automation/
   scripts/quality_control.py
   scripts/generate_starter_assets.py
   scripts/cloudinary_upload.py
+  scripts/youtube_publisher.py
+  scripts/youtube_auth.py
   tests/test_pipeline.py
   requirements.txt
   requirements-piper.txt
@@ -103,6 +106,7 @@ Useful stage commands:
 .venv/bin/python scripts/main.py --prepare-only --genre mystery --duration-minutes 3
 .venv/bin/python scripts/render_engine.py --scene-id scene_001
 .venv/bin/python scripts/main.py --combine-only
+.venv/bin/python scripts/main.py --combine-only --publish-youtube --youtube-privacy private
 .venv/bin/python -m unittest discover -s tests
 ```
 
@@ -112,9 +116,26 @@ Useful stage commands:
 2. Add repository secret `GROQ_API_KEY`.
 3. Optional: add repository variable `GROQ_MODEL` if you want a different Groq model.
 4. Optional Cloudinary secrets: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`.
-5. Run **Actions → Cartoon Animation Automation → Run workflow**. Choose genre and duration. Use `sample_story=true` for a no-Groq smoke test.
+5. For YouTube publishing, add repository secret `YOUTUBE_TOKEN_JSON` (see below). Optional variables: `YOUTUBE_PUBLISH=true` for scheduled uploads and `YOUTUBE_PRIVACY_STATUS=public` if uploads should be public instead of private.
+6. Run **Actions → Cartoon Animation Automation → Run workflow**. Choose genre and duration. Use `sample_story=true` for a no-Groq smoke test.
 
-The workflow also runs weekly on Monday at 03:00 UTC. Scheduled runs need `GROQ_API_KEY`; without it they fail clearly rather than producing a fake story.
+The workflow also runs weekly on Monday at 03:00 UTC. Scheduled runs need `GROQ_API_KEY`; without it they fail clearly rather than producing a fake story. Scheduled YouTube uploads happen only when `YOUTUBE_PUBLISH=true` and the YouTube secret is present.
+
+## YouTube publishing setup
+
+The publisher uploads only after the production QC report passes. It builds the title, description and tags from the story plan, uploads with the YouTube Data API v3 resumable protocol, and writes `output/youtube_upload.json`.
+
+1. In Google Cloud, enable **YouTube Data API v3** and create a Desktop OAuth client.
+2. Generate a token locally with the channel owner's sign-in:
+
+```bash
+.venv/bin/python scripts/youtube_auth.py --client-secret-file client_secret.json --out youtube_token.json
+```
+
+3. Add the contents of `youtube_token.json` as the GitHub repository secret `YOUTUBE_TOKEN_JSON`. Do not commit the token file.
+4. Run the workflow with `publish_to_youtube=true`. Keep `youtube_privacy=private` for a test upload, or set `YOUTUBE_PRIVACY_STATUS=public` when you want public uploads.
+
+Instead of `YOUTUBE_TOKEN_JSON`, the publisher also accepts `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` and `YOUTUBE_REFRESH_TOKEN` as separate secrets. If the OAuth consent screen is in Testing mode, refresh tokens expire after 7 days; publish the OAuth app to production for long-lived refresh tokens.
 
 Long videos are split into scene render jobs. A 10-minute video can still be expensive on GitHub-hosted runners because Blender renders every frame; keep scene counts reasonable and expect the matrix jobs to be the bottleneck.
 

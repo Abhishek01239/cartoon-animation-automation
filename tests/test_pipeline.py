@@ -22,6 +22,8 @@ import lip_sync  # noqa: E402
 import scene_planner  # noqa: E402
 import sound_engine  # noqa: E402
 import sprite_extractor  # noqa: E402
+import youtube_auth  # noqa: E402
+import youtube_publisher  # noqa: E402
 
 
 class PipelineTests(unittest.TestCase):
@@ -93,6 +95,63 @@ class PipelineTests(unittest.TestCase):
         shapes = {item["shape"] for item in timeline}
         self.assertIn("closed", shapes)
         self.assertTrue({"open", "wide"} & shapes)
+
+    def test_youtube_metadata_and_credentials(self) -> None:
+        story = json.loads((PROJECT_ROOT / "config" / "sample_story.json").read_text(encoding="utf-8"))
+        plan = scene_planner.build_render_plan(story, self.catalog, self.settings, target_duration=12)
+        metadata = youtube_publisher.build_youtube_metadata(plan, self.settings, privacy_override="public", env={})
+        self.assertEqual(metadata["status"]["privacyStatus"], "public")
+        self.assertTrue(metadata["snippet"]["title"].endswith("#Shorts"))
+        self.assertIn("adventure", metadata["snippet"]["tags"])
+        self.assertEqual(metadata["snippet"]["categoryId"], "1")
+
+        token = {"refresh_token": "refresh", "client_id": "client", "client_secret": "secret"}
+        credentials = youtube_publisher.load_credentials({"YOUTUBE_TOKEN_JSON": json.dumps(token)})
+        self.assertEqual(credentials["refresh_token"], "refresh")
+        self.assertEqual(credentials["client_id"], "client")
+
+    def test_youtube_resumable_upload_with_fake_session(self) -> None:
+        class FakeResponse:
+            def __init__(self, status_code, json_data=None, headers=None, text=""):
+                self.status_code = status_code
+                self._json = json_data or {}
+                self.headers = headers or {}
+                self.text = text
+
+            def json(self):
+                return self._json
+
+        class FakeSession:
+            def __init__(self):
+                self.put_calls = 0
+
+            def post(self, url, **kwargs):
+                if url == youtube_publisher.TOKEN_URI:
+                    return FakeResponse(200, {"access_token": "access-token"})
+                return FakeResponse(200, {}, {"Location": "https://upload.example/session"})
+
+            def put(self, url, **kwargs):
+                self.put_calls += 1
+                if self.put_calls == 1:
+                    return FakeResponse(308, {}, {"Range": "bytes=0-3"})
+                return FakeResponse(201, {"id": "video123"})
+
+        video = PROJECT_ROOT / "temp" / "test_youtube_upload.mp4"
+        video.write_bytes(b"123456789")
+        story = json.loads((PROJECT_ROOT / "config" / "sample_story.json").read_text(encoding="utf-8"))
+        plan = scene_planner.build_render_plan(story, self.catalog, self.settings, target_duration=12)
+        env = {"YOUTUBE_TOKEN_JSON": json.dumps({"refresh_token": "r", "client_id": "c", "client_secret": "s"})}
+        session = FakeSession()
+        result = youtube_publisher.publish_video(video, plan=plan, settings=self.settings, session=session, env=env)
+        self.assertEqual(result["video_id"], "video123")
+        self.assertEqual(result["url"], "https://youtu.be/video123")
+
+    def test_youtube_auth_url_and_code_extraction(self) -> None:
+        url = youtube_auth.build_authorization_url("client-id")
+        self.assertIn("youtube.upload", url)
+        self.assertIn("access_type=offline", url)
+        self.assertEqual(youtube_auth.extract_code("http://localhost:8080/?code=abc123&scope=x"), "abc123")
+        self.assertEqual(youtube_auth.extract_code("plain-code"), "plain-code")
 
     def test_groq_requires_key(self) -> None:
         with patch.dict(os.environ, {}, clear=True):

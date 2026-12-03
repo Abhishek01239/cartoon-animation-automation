@@ -25,6 +25,7 @@ from render_engine import render_all, render_scene  # noqa: E402
 from scene_planner import build_render_plan, load_json, write_json  # noqa: E402
 from sound_engine import prepare_audio  # noqa: E402
 from video_editor import combine  # noqa: E402
+from youtube_publisher import publish_video  # noqa: E402
 
 
 def log(stage: str, message: str) -> None:
@@ -34,6 +35,14 @@ def log(stage: str, message: str) -> None:
 def _path(raw: str | Path) -> Path:
     path = Path(raw)
     return path if path.is_absolute() else PROJECT_ROOT / path
+
+
+def _env_true(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _youtube_enabled(args: argparse.Namespace, settings: dict[str, Any]) -> bool:
+    return bool(args.publish_youtube or _env_true("YOUTUBE_PUBLISH") or (settings.get("youtube") or {}).get("enabled"))
 
 
 def _load_history(work_dir: Path) -> list[str]:
@@ -173,7 +182,32 @@ def combine_and_qc(args: argparse.Namespace, settings: dict[str, Any], work_dir:
 
     if not report.get("passed"):
         raise RuntimeError(f"Quality control failed. See {output_dir / 'production_report.md'}")
-    return {"final_video": str(final_video), "report": report, "cloudinary": cloudinary_result}
+
+    youtube_result: dict[str, Any]
+    if _youtube_enabled(args, settings):
+        log("youtube", "Publishing finished video to YouTube")
+        try:
+            youtube_result = publish_video(final_video, plan=plan, settings=settings, privacy_override=args.youtube_privacy or None)
+        except Exception as exc:
+            youtube_result = {"status": "failed", "error": str(exc)}
+            write_json(youtube_result, output_dir / "youtube_upload.json")
+            write_json(youtube_result, work_dir / "youtube_upload.json")
+            report["youtube"] = youtube_result
+            write_report(report, output_dir / "production_report.json", output_dir / "production_report.md")
+            write_report(report, work_dir / "production_report.json", work_dir / "production_report.md")
+            raise RuntimeError(f"YouTube publishing failed: {exc}") from exc
+        write_json(youtube_result, output_dir / "youtube_upload.json")
+        write_json(youtube_result, work_dir / "youtube_upload.json")
+        report["youtube"] = youtube_result
+        write_report(report, output_dir / "production_report.json", output_dir / "production_report.md")
+        write_report(report, work_dir / "production_report.json", work_dir / "production_report.md")
+        log("youtube", f"Uploaded {youtube_result.get('url')}")
+    else:
+        youtube_result = {"status": "skipped"}
+        write_json(youtube_result, output_dir / "youtube_upload.json")
+        write_json(youtube_result, work_dir / "youtube_upload.json")
+
+    return {"final_video": str(final_video), "report": report, "cloudinary": cloudinary_result, "youtube": youtube_result}
 
 
 def main() -> int:
@@ -193,6 +227,8 @@ def main() -> int:
     parser.add_argument("--work-dir", default="")
     parser.add_argument("--output", default="")
     parser.add_argument("--upload-cloudinary", action="store_true")
+    parser.add_argument("--publish-youtube", action="store_true", help="Publish the QC-passed final video to YouTube")
+    parser.add_argument("--youtube-privacy", choices=["private", "unlisted", "public"], default="", help="Override YouTube privacy status")
     args = parser.parse_args()
 
     settings = load_json(PROJECT_ROOT / "config" / "settings.json")
@@ -206,7 +242,7 @@ def main() -> int:
 
     if args.combine_only:
         result = combine_and_qc(args, settings, work_dir)
-        print(json.dumps({"final_video": result["final_video"], "passed": result["report"]["passed"]}, indent=2))
+        print(json.dumps({"final_video": result["final_video"], "passed": result["report"]["passed"], "youtube": result.get("youtube")}, indent=2))
         return 0
 
     prepared = prepare(args, settings, work_dir)
@@ -217,7 +253,7 @@ def main() -> int:
     log("render", f"Rendering {len(prepared['scene_ids'])} scene(s) with Blender")
     render_all(work_dir / "plan.json", work_dir=work_dir, retries=args.retries, blender_binary=args.blender or None)
     result = combine_and_qc(args, settings, work_dir, prepared=prepared)
-    print(json.dumps({"final_video": result["final_video"], "passed": result["report"]["passed"], "duration_seconds": result["report"].get("duration_seconds")}, indent=2))
+    print(json.dumps({"final_video": result["final_video"], "passed": result["report"]["passed"], "duration_seconds": result["report"].get("duration_seconds"), "youtube": result.get("youtube")}, indent=2))
     return 0
 
 
