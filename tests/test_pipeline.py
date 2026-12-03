@@ -44,6 +44,14 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("arm_left", milo["parts"])
         self.assertIn("mouth_open", milo["parts"])
         self.assertIn("happy", milo["expressions"])
+        self.assertGreaterEqual(len(self.catalog["characters"]), 14)
+        sections = {}
+        for asset in self.catalog["assets"]:
+            sections[asset["section"]] = sections.get(asset["section"], 0) + 1
+        self.assertGreaterEqual(sections.get("Backgrounds", 0), 15)
+        self.assertGreaterEqual(sections.get("Objects", 0), 13)
+        self.assertGreaterEqual(sections.get("Vehicles", 0), 5)
+        self.assertGreaterEqual(sections.get("Effects", 0), 10)
 
     def test_story_validation_and_plan_scaling(self) -> None:
         story = json.loads((PROJECT_ROOT / "config" / "sample_story.json").read_text(encoding="utf-8"))

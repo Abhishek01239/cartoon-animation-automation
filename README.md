@@ -8,7 +8,7 @@ The pipeline is designed for GitHub Actions: a prepare job creates the story/pla
 
 - **Asset manager** (`scripts/asset_manager.py`): scans `assets/ANIMATION_LIBRARY`, validates transparent PNGs, reads `character.json` sidecars, generates metadata, and selects characters/backgrounds/objects/effects by category and tags.
 - **Sprite extractor** (`scripts/sprite_extractor.py`): grid, manual-crop and alpha-gap auto splitting; optional flat-background removal and alpha trimming. It does not assume every image contains multiple assets.
-- **Starter assets** (`scripts/generate_starter_assets.py`): original layered characters with pivots, expression overlays, mouth shapes, backgrounds, objects and effects for smoke tests. Replace them with uploaded assets using the same conventions.
+- **Starter assets** (`scripts/generate_starter_assets.py`): original layered assets generated in CI when the library is empty: 15 characters with pivots, expression overlays and mouth shapes, 15 backgrounds, 13 objects, 5 vehicles and 11 effects. Replace them with uploaded assets using the same conventions for higher visual quality.
 - **Groq story generation** (`scripts/groq_story.py`): calls the Groq OpenAI-compatible chat API with `GROQ_API_KEY`, requests structured JSON, validates it, and retries once with a repair prompt if validation fails.
 - **Scene planner** (`scripts/scene_planner.py`): validates story JSON, scales scene durations to 1/3/5/10 minutes, resolves assets, positions characters, derives effects, and writes a render plan.
 - **Dialogue** (`scripts/dialogue_engine.py`): Edge TTS first with consistent character voice profiles and emotion adjustments; Piper fallback when `PIPER_MODEL` is configured. Dialogue timing can extend scenes so speech is not clipped.
