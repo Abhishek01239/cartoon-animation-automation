@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate per-character dialogue audio with Edge TTS and Piper fallback."""
+"""Generate per-character dialogue audio with Kokoro, Edge TTS and Piper fallback."""
 
 from __future__ import annotations
 
@@ -48,6 +48,7 @@ def voice_settings(profile: dict[str, Any], emotion: str) -> dict[str, str]:
     volume = _parse_signed(str(profile.get("volume") or "+0%"), "%") + adjustment["volume"]
     return {
         "voice": str(profile.get("voice") or "en-US-GuyNeural"),
+        "kokoro_voice": str(profile.get("kokoro_voice") or "af_heart"),
         "rate": _format_signed(max(-50, min(80, rate)), "%"),
         "pitch": _format_signed(max(-50, min(50, pitch)), "Hz"),
         "volume": _format_signed(max(-50, min(50, volume)), "%"),
@@ -65,6 +66,83 @@ async def _edge_tts(text: str, out_path: Path, settings: dict[str, str]) -> None
         pitch=settings["pitch"],
     )
     await communicate.save(str(out_path))
+
+
+def _process_pitch_rate(raw_path: Path, out_path: Path, settings: dict[str, str] | None = None) -> None:
+    settings = settings or {}
+    pitch_hz = _parse_signed(str(settings.get("pitch") or "+0Hz"), "Hz")
+    rate_percent = _parse_signed(str(settings.get("rate") or "+0%"), "%")
+    volume_percent = _parse_signed(str(settings.get("volume") or "+0%"), "%")
+    if pitch_hz == 0 and rate_percent == 0 and volume_percent == 0:
+        raw_path.replace(out_path)
+        return
+    pitch_factor = max(0.72, min(1.38, 2 ** (pitch_hz / 120.0)))
+    tempo = max(0.55, min(1.8, 1.0 + rate_percent / 100.0))
+    atempo = max(0.5, min(2.0, tempo / pitch_factor))
+    volume = max(0.35, min(1.8, 1.0 + volume_percent / 100.0))
+    filter_chain = f"asetrate=48000*{pitch_factor:.4f},aresample=48000,atempo={atempo:.4f},volume={volume:.4f}"
+    processed = subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", str(raw_path), "-af", filter_chain, "-ac", "1", "-ar", "48000", str(out_path)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    raw_path.unlink(missing_ok=True)
+    if processed.returncode != 0:
+        raise RuntimeError(f"Pitch/rate processing failed: {processed.stderr[-1000:]}")
+
+
+KOKORO_MODEL_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx"
+KOKORO_VOICES_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin"
+_KOKORO_INSTANCE: Any | None = None
+
+
+def _kokoro_paths() -> tuple[Path, Path]:
+    model_dir = Path(os.environ.get("KOKORO_MODEL_DIR", "").strip() or PROJECT_ROOT / "temp" / "kokoro")
+    return model_dir / "kokoro-v1.0.onnx", model_dir / "voices-v1.0.bin"
+
+
+def _download_file(url: str, path: Path) -> None:
+    import requests
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with requests.get(url, stream=True, timeout=120) as response:
+        response.raise_for_status()
+        with tmp.open("wb") as handle:
+            for chunk in response.iter_content(chunk_size=1024 * 1024):
+                if chunk:
+                    handle.write(chunk)
+    tmp.replace(path)
+
+
+def _kokoro_instance() -> Any:
+    global _KOKORO_INSTANCE
+    if _KOKORO_INSTANCE is not None:
+        return _KOKORO_INSTANCE
+    model_path, voices_path = _kokoro_paths()
+    if not model_path.exists():
+        _download_file(KOKORO_MODEL_URL, model_path)
+    if not voices_path.exists():
+        _download_file(KOKORO_VOICES_URL, voices_path)
+    from kokoro_onnx import Kokoro
+
+    _KOKORO_INSTANCE = Kokoro(str(model_path), str(voices_path))
+    return _KOKORO_INSTANCE
+
+
+def _kokoro_tts(text: str, out_path: Path, settings: dict[str, str]) -> None:
+    import soundfile as sf
+
+    kokoro = _kokoro_instance()
+    voice = settings.get("kokoro_voice") or "af_heart"
+    lang = "en-gb" if voice.startswith(("bf_", "bm_")) else "en-us"
+    rate_percent = _parse_signed(str(settings.get("rate") or "+0%"), "%")
+    speed = max(0.7, min(1.35, 1.0 + rate_percent / 200.0))
+    samples, sample_rate = kokoro.create(text, voice=voice, speed=speed, lang=lang)
+    raw_path = out_path.with_suffix(".raw.wav")
+    sf.write(str(raw_path), samples, int(sample_rate))
+    _process_pitch_rate(raw_path, out_path, settings)
 
 
 def _piper_tts(text: str, out_path: Path, settings: dict[str, str] | None = None) -> None:
@@ -87,32 +165,25 @@ def _piper_tts(text: str, out_path: Path, settings: dict[str, str] | None = None
     )
     if result.returncode != 0:
         raise RuntimeError(f"Piper failed: {result.stderr[-1000:]}")
-    settings = settings or {}
-    pitch_hz = _parse_signed(str(settings.get("pitch") or "+0Hz"), "Hz")
-    rate_percent = _parse_signed(str(settings.get("rate") or "+0%"), "%")
-    if pitch_hz == 0 and rate_percent == 0:
-        raw_path.replace(out_path)
-        return
-    pitch_factor = max(0.72, min(1.38, 2 ** (pitch_hz / 120.0)))
-    tempo = max(0.55, min(1.8, 1.0 + rate_percent / 100.0))
-    atempo = max(0.5, min(2.0, tempo / pitch_factor))
-    filter_chain = f"asetrate=48000*{pitch_factor:.4f},aresample=48000,atempo={atempo:.4f}"
-    processed = subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-i", str(raw_path), "-af", filter_chain, "-ac", "1", "-ar", "48000", str(out_path)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    raw_path.unlink(missing_ok=True)
-    if processed.returncode != 0:
-        raise RuntimeError(f"Piper pitch/rate processing failed: {processed.stderr[-1000:]}")
+    _process_pitch_rate(raw_path, out_path, settings)
 
 
 def synthesize_line(text: str, profile: dict[str, Any], emotion: str, out_dir: Path, stem: str) -> tuple[Path, str, dict[str, str]]:
     out_dir.mkdir(parents=True, exist_ok=True)
     settings = voice_settings(profile, emotion)
-    mp3_path = out_dir / f"{stem}.mp3"
     errors: list[str] = []
+    provider = os.environ.get("CARTOON_TTS_PROVIDER", "kokoro").strip().lower()
+    wav_path = out_dir / f"{stem}.wav"
+    if provider not in {"edge", "edge_tts", "piper"}:
+        try:
+            _kokoro_tts(text, wav_path, settings)
+            if wav_path.exists() and wav_path.stat().st_size > 0:
+                return wav_path, "kokoro", settings
+            errors.append("Kokoro produced an empty file")
+        except Exception as exc:
+            errors.append(f"Kokoro failed: {exc}")
+
+    mp3_path = out_dir / f"{stem}.mp3"
     try:
         asyncio.run(_edge_tts(text, mp3_path, settings))
         if mp3_path.exists() and mp3_path.stat().st_size > 0:
@@ -121,7 +192,6 @@ def synthesize_line(text: str, profile: dict[str, Any], emotion: str, out_dir: P
     except Exception as exc:
         errors.append(f"Edge TTS failed: {exc}")
 
-    wav_path = out_dir / f"{stem}.wav"
     try:
         _piper_tts(text, wav_path, settings)
         if wav_path.exists() and wav_path.stat().st_size > 0:

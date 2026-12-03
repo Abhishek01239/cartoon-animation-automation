@@ -16,6 +16,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
 from PIL import Image, ImageDraw  # noqa: E402
 
 import asset_manager  # noqa: E402
+import dialogue_engine  # noqa: E402
 import generate_starter_assets  # noqa: E402
 import groq_story  # noqa: E402
 import lip_sync  # noqa: E402
@@ -237,6 +238,14 @@ class PipelineTests(unittest.TestCase):
             end_date="2026-12-05",
         )
         self.assertEqual(analytics["good-video"]["views"], 5000)
+
+    def test_kokoro_voice_profiles(self) -> None:
+        profiles = dialogue_engine.load_voice_profiles()
+        for name, profile in profiles.items():
+            self.assertIn("kokoro_voice", profile, name)
+            settings = dialogue_engine.voice_settings(profile, "happy")
+            self.assertEqual(settings["kokoro_voice"], profile["kokoro_voice"])
+        self.assertEqual(profiles["narrator"]["kokoro_voice"], "af_heart")
 
     def test_groq_requires_key(self) -> None:
         with patch.dict(os.environ, {}, clear=True):
