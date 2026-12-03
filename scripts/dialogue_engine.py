@@ -131,6 +131,20 @@ def _kokoro_instance() -> Any:
     return _KOKORO_INSTANCE
 
 
+def _normalize_audio(raw_path: Path, out_path: Path, settings: dict[str, str]) -> None:
+    volume_percent = _parse_signed(str(settings.get("volume") or "+0%"), "%")
+    volume = max(0.55, min(1.35, 1.0 + volume_percent / 200.0))
+    processed = subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", str(raw_path), "-af", f"aresample=48000,volume={volume:.4f}", "-ac", "1", "-ar", "48000", str(out_path)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    raw_path.unlink(missing_ok=True)
+    if processed.returncode != 0:
+        raise RuntimeError(f"Audio normalization failed: {processed.stderr[-1000:]}")
+
+
 def _kokoro_tts(text: str, out_path: Path, settings: dict[str, str]) -> None:
     import soundfile as sf
 
@@ -138,11 +152,13 @@ def _kokoro_tts(text: str, out_path: Path, settings: dict[str, str]) -> None:
     voice = settings.get("kokoro_voice") or "af_heart"
     lang = "en-gb" if voice.startswith(("bf_", "bm_")) else "en-us"
     rate_percent = _parse_signed(str(settings.get("rate") or "+0%"), "%")
-    speed = max(0.7, min(1.35, 1.0 + rate_percent / 200.0))
+    # Kokoro sounds best with its native speed control. Avoid FFmpeg pitch shifting,
+    # which made samples fast and harsh; distinct Kokoro voices carry character identity.
+    speed = max(0.78, min(1.12, 0.92 + rate_percent / 200.0))
     samples, sample_rate = kokoro.create(text, voice=voice, speed=speed, lang=lang)
     raw_path = out_path.with_suffix(".raw.wav")
     sf.write(str(raw_path), samples, int(sample_rate))
-    _process_pitch_rate(raw_path, out_path, settings)
+    _normalize_audio(raw_path, out_path, settings)
 
 
 def _piper_tts(text: str, out_path: Path, settings: dict[str, str] | None = None) -> None:
