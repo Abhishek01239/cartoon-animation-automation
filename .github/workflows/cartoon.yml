@@ -4,11 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       genre:
-        description: Story genre
+        description: Story genre (auto lets reinforcement learning choose)
         required: true
-        default: adventure
+        default: auto
         type: choice
         options:
+          - auto
           - comedy
           - adventure
           - mystery
@@ -49,7 +50,7 @@ on:
     - cron: "0 3 * * 1"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   prepare:
@@ -60,11 +61,16 @@ jobs:
       scene_ids: ${{ steps.scene_ids.outputs.scene_ids }}
       title: ${{ steps.scene_ids.outputs.title }}
     env:
-      GENRE: ${{ inputs.genre || 'adventure' }}
+      GENRE: ${{ inputs.genre || 'auto' }}
       DURATION_MINUTES: ${{ inputs.duration_minutes || '1' }}
       SAMPLE_STORY: ${{ inputs.sample_story || false }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GROQ_MODEL: ${{ vars.GROQ_MODEL || 'llama-3.3-70b-versatile' }}
+      YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+      YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+      YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+      YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+      YOUTUBE_CLIENT_SECRET_JSON: ${{ secrets.YOUTUBE_CLIENT_SECRET_JSON }}
       PIPER_MODEL: ${{ github.workspace }}/temp/piper/en_US-lessac-medium.onnx
     steps:
       - name: Check out repository
@@ -137,6 +143,9 @@ jobs:
             temp/lip_sync.json
             temp/asset_catalog.json
             temp/scene_ids.json
+            temp/rl_guidance.json
+            data/rl_history.json
+            data/rl_state.json
             temp/dialogue/
             temp/audio/
             assets/ANIMATION_LIBRARY/
@@ -231,6 +240,19 @@ jobs:
           fi
           python scripts/main.py --combine-only --upload-cloudinary $YOUTUBE_ARG
 
+      - name: Save reinforcement-learning state
+        if: always()
+        run: |
+          if [ -f data/rl_history.json ] && [ -f data/rl_state.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/rl_history.json data/rl_state.json
+            if ! git diff --cached --quiet; then
+              git commit -m "Update cartoon reinforcement-learning state"
+              git push
+            fi
+          fi
+
       - name: Upload final video and production report
         uses: actions/upload-artifact@v4
         with:
@@ -242,3 +264,5 @@ jobs:
             output/production_report.md
             output/cloudinary.json
             output/youtube_upload.json
+            data/rl_history.json
+            data/rl_state.json
