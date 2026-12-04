@@ -920,20 +920,33 @@ def main():
 
     # Animation polish: clamped Bezier handles prevent overshoot and stray movement.
     def _all_fcurves(action):
-        if hasattr(action, "fcurves"):
-            yield from action.fcurves
+        try:
+            fcurves = getattr(action, "fcurves", None)
+            if fcurves is not None and not callable(fcurves):
+                yield from fcurves
+                return
+            for layer in getattr(action, "layers", []) or []:
+                for strip in getattr(layer, "strips", []) or []:
+                    channelbag = getattr(strip, "channelbag", None)
+                    if callable(channelbag):
+                        try:
+                            channelbag = channelbag()
+                        except Exception:
+                            continue
+                    fcurves = getattr(channelbag, "fcurves", None)
+                    if fcurves is not None and not callable(fcurves):
+                        yield from fcurves
+        except Exception:
             return
-        for layer in getattr(action, "layers", []):
-            for strip in getattr(layer, "strips", []):
-                channelbag = getattr(strip, "channelbag", None)
-                if channelbag is not None:
-                    yield from channelbag.fcurves
-    for action in bpy.data.actions:
-        for fc in _all_fcurves(action):
-            for kp in fc.keyframe_points:
-                kp.interpolation = "BEZIER"
-                kp.handle_left_type = "AUTO_CLAMPED"
-                kp.handle_right_type = "AUTO_CLAMPED"
+    try:
+        for action in bpy.data.actions:
+            for fc in _all_fcurves(action):
+                for kp in fc.keyframe_points:
+                    kp.interpolation = "BEZIER"
+                    kp.handle_left_type = "AUTO_CLAMPED"
+                    kp.handle_right_type = "AUTO_CLAMPED"
+    except Exception:
+        pass  # polish only; never block rendering
     bpy.context.view_layer.update()
     if args.test:
         for fr in (60, 210, 360, 540, 660, 750, 840):
