@@ -698,16 +698,32 @@ def main():
     scene.view_settings.view_transform = "Standard"
     scene.view_settings.exposure = 0.0
     # compositor grade: gentle saturation + contrast lift for a polished cartoon look
-    scene.use_nodes = True
-    nt = scene.node_tree
-    nt.nodes.clear()
-    rl = nt.nodes.new("CompositorNodeRLayers")
-    hsv = nt.nodes.new("CompositorNodeHueSat")
-    hsv.inputs["Saturation"].default_value = 1.12
-    hsv.inputs["Value"].default_value = 1.03
-    comp = nt.nodes.new("CompositorNodeComposite")
-    nt.links.new(rl.outputs["Image"], hsv.inputs["Image"])
-    nt.links.new(hsv.outputs["Image"], comp.inputs["Image"])
+    try:
+        if bpy.app.version >= (5, 0, 0):
+            tree = bpy.data.node_groups.new("Grade", "CompositorNodeTree")
+            tree.interface.new_socket(name="Image", in_out="INPUT", socket_type="NodeSocketColor")
+            tree.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+            gin = tree.nodes.new("NodeGroupInput")
+            hsv = tree.nodes.new("ShaderNodeHueSaturation")
+            hsv.inputs["Saturation"].default_value = 1.12
+            hsv.inputs["Value"].default_value = 1.03
+            gout = tree.nodes.new("NodeGroupOutput")
+            tree.links.new(gin.outputs["Image"], hsv.inputs["Color"])
+            tree.links.new(hsv.outputs["Color"], gout.inputs["Image"])
+            scene.compositing_node_group = tree
+        else:
+            scene.use_nodes = True
+            nt = scene.node_tree
+            nt.nodes.clear()
+            rl = nt.nodes.new("CompositorNodeRLayers")
+            hsv = nt.nodes.new("CompositorNodeHueSat")
+            hsv.inputs["Saturation"].default_value = 1.12
+            hsv.inputs["Value"].default_value = 1.03
+            comp = nt.nodes.new("CompositorNodeComposite")
+            nt.links.new(rl.outputs["Image"], hsv.inputs["Image"])
+            nt.links.new(hsv.outputs["Image"], comp.inputs["Image"])
+    except Exception:
+        scene.render.use_compositing = False  # grade is optional; never block rendering
 
     story_char_ids = [c["id"] for c in story.get("characters", [])]
     character_animation.MOTION_V2 = int(plan.get("motion_version", 1)) >= 2
