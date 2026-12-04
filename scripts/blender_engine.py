@@ -919,8 +919,17 @@ def main():
             set_expression(ch["face"], "happy", open_time + 0.3)
 
     # Animation polish: clamped Bezier handles prevent overshoot and stray movement.
+    def _all_fcurves(action):
+        if hasattr(action, "fcurves"):
+            yield from action.fcurves
+            return
+        for layer in getattr(action, "layers", []):
+            for strip in getattr(layer, "strips", []):
+                channelbag = getattr(strip, "channelbag", None)
+                if channelbag is not None:
+                    yield from channelbag.fcurves
     for action in bpy.data.actions:
-        for fc in action.fcurves:
+        for fc in _all_fcurves(action):
             for kp in fc.keyframe_points:
                 kp.interpolation = "BEZIER"
                 kp.handle_left_type = "AUTO_CLAMPED"
