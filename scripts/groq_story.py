@@ -9,7 +9,8 @@ from asset_manager import PROJECT_ROOT, catalog_summary
 from scene_planner import StoryValidationError, validate_story
 
 DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_MODEL = "openai/gpt-oss-120b"
+FALLBACK_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
 
 def _extract_json(text: str) -> dict[str, Any]:
     text = text.strip()
@@ -33,6 +34,14 @@ def _call_groq(messages: list[dict[str, str]], *, model: str, temperature: float
     if response.status_code == 400 and "response_format" in response.text:
         payload.pop("response_format", None)
         response = requests.post(endpoint, headers=headers, json=payload, timeout=120)
+    if response.status_code == 404 and "model_not_found" in response.text:
+        for fallback in FALLBACK_MODELS:
+            if fallback == model:
+                continue
+            payload["model"] = fallback
+            response = requests.post(endpoint, headers=headers, json=payload, timeout=120)
+            if response.status_code < 400:
+                break
     if response.status_code >= 400:
         raise RuntimeError(f"Groq API request failed with HTTP {response.status_code}: {response.text[:500]}")
     return str(response.json()["choices"][0]["message"]["content"])
