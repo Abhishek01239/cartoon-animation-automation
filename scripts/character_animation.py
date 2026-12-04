@@ -166,15 +166,53 @@ def blink(face, start_s, end_s, period=2.8):
             eye.scale = bs; eye.keyframe_insert("scale", frame=F(t + 0.12))
         t += period
 
+def _wav_envelope(path, bucket_s=1/12):
+    """RMS loudness buckets from a PCM wav; None when unreadable."""
+    try:
+        import struct, wave
+        with wave.open(str(path), "rb") as w:
+            rate, width, frames = w.getframerate(), w.getsampwidth(), w.getnframes()
+            raw = w.readframes(frames)
+        if width != 2 or rate <= 0:
+            return None
+        samples = struct.unpack(f"<{len(raw)//2}h", raw)
+        per = max(1, int(rate * bucket_s))
+        env = []
+        for i in range(0, len(samples), per):
+            chunk = samples[i:i+per]
+            env.append((sum(v*v for v in chunk) / max(1, len(chunk))) ** 0.5 / 32768.0)
+        peak = max(env) if env else 0.0
+        return [min(1.0, v / peak) if peak > 0 else 0.0 for v in env]
+    except Exception:
+        return None
+
+def _viseme_width(text, frac):
+    """Mouth width factor from the letter being spoken at this fraction."""
+    letters = [c.lower() for c in str(text) if c.isalpha()]
+    if not letters:
+        return 1.0
+    ch = letters[min(len(letters) - 1, int(frac * len(letters)))]
+    if ch in "mbp": return 0.55   # lips closed
+    if ch in "ouqw": return 0.7   # rounded
+    if ch in "aei": return 1.15  # open vowels
+    return 1.0
+
 def lip_sync(face, lines):
     mouth = face["mouth"]; bs = face["mouth_scale"]
     for line in lines:
         start = float(line["start"]); dur = float(line["duration"])
-        steps = max(2, int(dur * 9))
+        envelope = _wav_envelope(line.get("file")) if MOTION_V2 else None
+        steps = max(2, int(dur * (12 if envelope else 9)))
         for i in range(steps + 1):
             t = start + dur * i / steps
-            open_amt = 0.45 + 0.75 * abs(math.sin(math.pi * i * 1.7))
-            mouth.scale = (bs[0], bs[1], bs[2] * open_amt)
+            if envelope:
+                level = envelope[min(len(envelope) - 1, int(i / steps * len(envelope)))]
+                open_amt = 0.35 + 0.95 * level
+                width = _viseme_width(line.get("text", ""), i / steps)
+                mouth.scale = (bs[0], bs[1] * width, bs[2] * open_amt)
+            else:
+                open_amt = 0.45 + 0.75 * abs(math.sin(math.pi * i * 1.7))
+                mouth.scale = (bs[0], bs[1], bs[2] * open_amt)
             mouth.keyframe_insert("scale", frame=F(t))
         mouth.scale = (bs[0], bs[1], bs[2] * 0.4)
         mouth.keyframe_insert("scale", frame=F(start + dur + 0.15))
