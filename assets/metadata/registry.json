@@ -1,0 +1,14 @@
+{
+  "assets": [
+    {"id": "char_milo", "kind": "character", "character_id": "milo", "status": "READY_FOR_BLENDER", "source": "procedural rigged build (scripts/blender_renderer.py)", "file": null, "licence": "original"},
+    {"id": "char_mia", "kind": "character", "character_id": "mia", "status": "READY_FOR_BLENDER", "source": "procedural rigged build (scripts/blender_renderer.py)", "file": null, "licence": "original"},
+    {"id": "env_sunny_park", "kind": "environment", "status": "READY_FOR_BLENDER", "source": "procedural build", "file": null, "licence": "original"},
+    {"id": "prop_golden_key", "kind": "object", "status": "READY_FOR_BLENDER", "source": "procedural build", "file": null, "licence": "original"},
+    {"id": "prop_treasure_chest", "kind": "object", "status": "READY_FOR_BLENDER", "source": "procedural build", "file": null, "licence": "original"},
+    {"id": "ref_grandpa", "kind": "character_reference", "status": "PLANNED", "source": "Manus ID 3 queue", "file": null, "licence": "to be confirmed on generation"},
+    {"id": "ref_dog", "kind": "creature_reference", "status": "PLANNED", "source": "Manus ID 4 queue", "file": null, "licence": "to be confirmed on generation"},
+    {"id": "ref_kitchen", "kind": "environment_reference", "status": "PLANNED", "source": "Manus ID 5 queue", "file": null, "licence": "to be confirmed on generation"},
+    {"id": "ref_schoolyard", "kind": "environment_reference", "status": "PLANNED", "source": "Manus ID 6 queue", "file": null, "licence": "to be confirmed on generation"},
+    {"id": "ref_bicycle", "kind": "vehicle_reference", "status": "PLANNED", "source": "Manus ID 8 queue", "file": null, "licence": "to be confirmed on generation"}
+  ]
+}

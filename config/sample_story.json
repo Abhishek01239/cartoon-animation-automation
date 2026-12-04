@@ -1,1 +1,298 @@
-{"characters":[{"asset_tags":["boy","milo","blue"],"category":"Boys","description":"Curious boy with a blue shirt and brown spiky hair","id":"milo","name":"Milo","voice_profile":"boy"},{"asset_tags":["girl","nina","pink"],"category":"Girls","description":"Brave girl with a pink dress, dark hair and a bow","id":"nina","name":"Nina","voice_profile":"girl"},{"asset_tags":["ghost","luma","friendly"],"category":"Ghosts","description":"Friendly pale ghost who guards lost things","id":"luma","name":"Luma","voice_profile":"ghost"}],"duration_seconds":12,"genre":"adventure","logline":"Two friends follow a glowing key clue and learn that courage can be quiet.","scenes":[{"background":{"category":"Forests","query":"moonlit forest","tags":["forest","moon","bench"]},"camera":{"movement":"push_in"},"characters":[{"action":"walking","character_id":"milo","expression":"surprised","position":{"scale":1.0,"x":0.34,"y":0.08}},{"action":"talking","character_id":"nina","expression":"happy","position":{"flip":true,"scale":1.0,"x":0.66,"y":0.08}}],"dialogue":[{"emotion":"surprised","speaker":"milo","text":"Nina, the bench is glowing!"},{"emotion":"happy","speaker":"nina","text":"Then we follow the clue."}],"duration_seconds":4,"id":"scene_001","music":{"mood":"curious","query":"gentle adventure music"},"sfx":[{"at_seconds":0.2,"query":"footsteps grass","type":"footsteps"}]},{"background":{"category":"Schools","query":"school door night","tags":["school","door","night"]},"camera":{"movement":"pan_right"},"characters":[{"action":"talking","character_id":"milo","expression":"scared","position":{"scale":1.0,"x":0.3,"y":0.08}},{"action":"floating","character_id":"luma","expression":"happy","position":{"flip":true,"scale":0.95,"x":0.7,"y":0.18}}],"dialogue":[{"emotion":"scared","speaker":"milo","text":"Who opened that door?"},{"emotion":"happy","speaker":"luma","text":"Only a friend of lost keys."}],"duration_seconds":4,"id":"scene_002","music":{"mood":"mystery","query":"soft mystery music"},"sfx":[{"at_seconds":0.4,"query":"creaking door","type":"door_creak"},{"at_seconds":1.8,"query":"spooky whoosh","type":"ghost_whoosh"}]},{"background":{"category":"Fantasy","query":"magical star gate","tags":["fantasy","stars","gate"]},"camera":{"movement":"push_in"},"characters":[{"action":"jumping","character_id":"nina","expression":"happy","position":{"scale":1.0,"x":0.34,"y":0.08}},{"action":"talking","character_id":"milo","expression":"happy","position":{"flip":true,"scale":1.0,"x":0.66,"y":0.08}}],"dialogue":[{"emotion":"happy","speaker":"nina","text":"The key was courage all along!"},{"emotion":"happy","speaker":"milo","text":"And we found it together."}],"duration_seconds":4,"id":"scene_003","music":{"mood":"hopeful","query":"hopeful fantasy music"},"objects":[{"action":"sparkle","asset_tags":["key","gold"],"position":{"scale":0.8,"x":0.5,"y":0.42}}],"sfx":[{"at_seconds":0.5,"query":"magic sparkle","type":"sparkle"},{"at_seconds":2.4,"query":"cartoon boing","type":"boing"}]}],"title":"The Key Under the Moon Bench"}
+{
+  "title": "The Golden Key",
+  "genre": "adventure",
+  "duration_seconds": 30,
+  "characters": [
+    {
+      "id": "milo",
+      "name": "Milo",
+      "personality": "cheerful, curious boy in a red hoodie"
+    },
+    {
+      "id": "mia",
+      "name": "Mia",
+      "personality": "smart, observant girl in pink"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "park",
+      "environment": "sunny_park",
+      "props": [
+        "golden_key",
+        "treasure_chest",
+        "bench",
+        "lamp"
+      ],
+      "shots": [
+        {
+          "id": "s1_wide",
+          "type": "wide_establishing",
+          "start": 0,
+          "end": 5,
+          "camera": {
+            "position": [
+              0,
+              -11,
+              3.4
+            ],
+            "target": [
+              -1,
+              0,
+              1.0
+            ]
+          },
+          "actions": [
+            {
+              "character": "milo",
+              "action": "walk",
+              "from": [
+                -6,
+                0
+              ],
+              "to": [
+                -2.6,
+                0
+              ]
+            },
+            {
+              "character": "mia",
+              "action": "walk",
+              "from": [
+                -6.8,
+                0.9
+              ],
+              "to": [
+                -3.4,
+                0.9
+              ]
+            }
+          ]
+        },
+        {
+          "id": "s2_tracking",
+          "type": "tracking_side",
+          "start": 5,
+          "end": 10.5,
+          "camera": {
+            "position": [
+              -2.4,
+              -5.6,
+              1.7
+            ],
+            "target": [
+              -1.6,
+              0.3,
+              1.1
+            ],
+            "move_to": [
+              0.4,
+              -5.6,
+              1.7
+            ]
+          },
+          "actions": [
+            {
+              "character": "milo",
+              "action": "walk",
+              "from": [
+                -2.6,
+                0
+              ],
+              "to": [
+                -0.4,
+                0
+              ]
+            },
+            {
+              "character": "mia",
+              "action": "walk",
+              "from": [
+                -3.4,
+                0.9
+              ],
+              "to": [
+                -1.2,
+                0.9
+              ]
+            }
+          ]
+        },
+        {
+          "id": "s3_medium",
+          "type": "medium_two_shot",
+          "start": 10.5,
+          "end": 15,
+          "camera": {
+            "position": [
+              1.4,
+              -4.4,
+              1.8
+            ],
+            "target": [
+              -0.2,
+              0.3,
+              1.1
+            ]
+          },
+          "actions": [
+            {
+              "character": "mia",
+              "action": "point",
+              "at": [
+                0.5,
+                0.2
+              ]
+            },
+            {
+              "character": "milo",
+              "action": "look",
+              "at": [
+                0.5,
+                0.2
+              ]
+            }
+          ]
+        },
+        {
+          "id": "s4_closeup",
+          "type": "closeup_reaction",
+          "start": 15,
+          "end": 20,
+          "camera": {
+            "position": [
+              1.7,
+              -2.7,
+              1.5
+            ],
+            "target": [
+              0.3,
+              0.2,
+              0.9
+            ]
+          },
+          "actions": [
+            {
+              "character": "milo",
+              "action": "pick_up",
+              "object": "golden_key",
+              "at": [
+                0.5,
+                0.2
+              ]
+            }
+          ]
+        },
+        {
+          "id": "s5_overshoulder",
+          "type": "over_shoulder",
+          "start": 20,
+          "end": 25.5,
+          "camera": {
+            "position": [
+              0.2,
+              -4.8,
+              2.0
+            ],
+            "target": [
+              2.3,
+              0.4,
+              0.9
+            ]
+          },
+          "actions": [
+            {
+              "character": "milo",
+              "action": "walk",
+              "from": [
+                -0.4,
+                0
+              ],
+              "to": [
+                2.2,
+                0.3
+              ]
+            },
+            {
+              "character": "mia",
+              "action": "walk",
+              "from": [
+                -1.2,
+                0.9
+              ],
+              "to": [
+                1.5,
+                1.1
+              ]
+            },
+            {
+              "character": "milo",
+              "action": "unlock",
+              "object": "treasure_chest"
+            }
+          ]
+        },
+        {
+          "id": "s6_wide_end",
+          "type": "wide_finale",
+          "start": 25.5,
+          "end": 30,
+          "camera": {
+            "position": [
+              0.8,
+              -7.5,
+              2.6
+            ],
+            "target": [
+              1.4,
+              0.4,
+              1.0
+            ]
+          },
+          "actions": [
+            {
+              "character": "milo",
+              "action": "wave"
+            },
+            {
+              "character": "mia",
+              "action": "wave"
+            }
+          ]
+        }
+      ],
+      "dialogue": [
+        {
+          "speaker": "milo",
+          "text": "What a perfect day for a walk in the park!",
+          "emotion": "happy",
+          "start": 5.6
+        },
+        {
+          "speaker": "mia",
+          "text": "Wait... look! Something shiny on the path!",
+          "emotion": "surprised",
+          "start": 11.0
+        },
+        {
+          "speaker": "milo",
+          "text": "It's a golden key! I wonder what it opens.",
+          "emotion": "curious",
+          "start": 15.6
+        },
+        {
+          "speaker": "mia",
+          "text": "Try the old treasure chest by the tree!",
+          "emotion": "excited",
+          "start": 20.8
+        },
+        {
+          "speaker": "milo",
+          "text": "It opened! We found the treasure!",
+          "emotion": "happy",
+          "start": 26.0
+        }
+      ]
+    }
+  ]
+}

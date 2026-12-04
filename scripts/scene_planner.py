@@ -1,301 +1,131 @@
 #!/usr/bin/env python3
-"""Validate story JSON and turn it into a renderable scene plan."""
+"""3D story validation and cinematic shot planning.
 
+Stories are structured JSON: characters, scenes with shots (type, timing,
+actions) and dialogue. The planner validates the story and assigns concrete
+camera positions per shot type, tracking character positions through actions
+so shots stay continuous.
+"""
 from __future__ import annotations
-
-import argparse
-import copy
-import json
-import math
+import json, math
 from pathlib import Path
 from typing import Any
 
-from asset_manager import PROJECT_ROOT, normalize_category, select_asset, select_background, select_character, slugify
-
 GENRES = {"comedy", "adventure", "mystery", "horror", "fantasy", "emotional", "educational"}
-ACTIONS = {"walking", "running", "jumping", "talking", "fighting", "sitting", "sleeping", "floating", "idle"}
-ACTION_ALIASES = {
-    "walk": "walking",
-    "run": "running",
-    "jump": "jumping",
-    "talk": "talking",
-    "speak": "talking",
-    "fight": "fighting",
-    "sit": "sitting",
-    "sleep": "sleeping",
-    "float": "floating",
-    "stand": "idle",
-    "standing": "idle",
-}
-EXPRESSIONS = {"neutral", "happy", "sad", "angry", "scared", "surprised"}
-
+SHOT_TYPES = {"wide_establishing", "tracking_side", "medium_two_shot", "closeup_reaction",
+              "over_shoulder", "wide_finale", "low_angle", "object_closeup", "reaction"}
+ACTION_TYPES = {"walk", "idle", "talk", "point", "pick_up", "unlock", "wave", "look"}
+CHARACTER_IDS = {"milo", "mia"}
+ENVIRONMENTS = {"sunny_park"}
+START_POSITIONS = {"milo": (-6.0, 0.0), "mia": (-6.8, 0.9)}
+CHEST_POS = (3.1, 0.5)
+KEY_POS = (0.5, 0.2)
 
 class StoryValidationError(ValueError):
     pass
 
-
-def _require(condition: bool, message: str) -> None:
-    if not condition:
-        raise StoryValidationError(message)
-
-
-def normalize_action(value: Any) -> str:
-    action = slugify(str(value or "idle"))
-    action = ACTION_ALIASES.get(action, action)
-    return action if action in ACTIONS else "idle"
-
-
-def normalize_expression(value: Any) -> str:
-    expr = slugify(str(value or "neutral"))
-    aliases = {"joyful": "happy", "frightened": "scared", "afraid": "scared", "shocked": "surprised", "mad": "angry"}
-    expr = aliases.get(expr, expr)
-    return expr if expr in EXPRESSIONS else "neutral"
-
+def _require(cond: bool, msg: str) -> None:
+    if not cond:
+        raise StoryValidationError(msg)
 
 def validate_story(story: dict[str, Any]) -> dict[str, Any]:
-    _require(isinstance(story, dict), "story root must be an object")
-    story = copy.deepcopy(story)
-    _require(bool(str(story.get("title") or "").strip()), "story.title is required")
-    genre = slugify(str(story.get("genre") or ""))
-    _require(genre in GENRES, f"story.genre must be one of {sorted(GENRES)}")
-    story["genre"] = genre
-    story.setdefault("logline", "")
-
-    characters = story.get("characters")
-    _require(isinstance(characters, list) and len(characters) >= 1, "story.characters must contain at least one character")
-    seen_characters: set[str] = set()
-    for index, character in enumerate(characters):
-        _require(isinstance(character, dict), f"characters[{index}] must be an object")
-        char_id = slugify(str(character.get("id") or character.get("name") or f"character_{index+1}"))
-        _require(char_id not in seen_characters, f"duplicate character id: {char_id}")
-        seen_characters.add(char_id)
-        character["id"] = char_id
-        character.setdefault("name", char_id.replace("_", " ").title())
-        character["category"] = normalize_category(str(character.get("category") or "Boys"))
-        character.setdefault("description", "")
-        character.setdefault("voice_profile", "narrator")
-        character.setdefault("asset_tags", [char_id])
-
-    scenes = story.get("scenes")
-    _require(isinstance(scenes, list) and len(scenes) >= 1, "story.scenes must contain at least one scene")
-    seen_scenes: set[str] = set()
-    for index, scene in enumerate(scenes):
-        _require(isinstance(scene, dict), f"scenes[{index}] must be an object")
-        scene_id = slugify(str(scene.get("id") or f"scene_{index+1:03d}"))
-        _require(scene_id not in seen_scenes, f"duplicate scene id: {scene_id}")
-        seen_scenes.add(scene_id)
-        scene["id"] = scene_id
-        duration = float(scene.get("duration_seconds") or 0)
-        _require(duration > 0, f"{scene_id}.duration_seconds must be positive")
-        scene["duration_seconds"] = round(duration, 2)
-        scene.setdefault("background", {"category": "Forests", "tags": ["forest"]})
-        scene.setdefault("camera", {"movement": "static"})
-        scene.setdefault("music", {"mood": genre, "query": f"{genre} cartoon music"})
-        scene.setdefault("sfx", [])
-        scene.setdefault("objects", [])
-        scene_characters = scene.get("characters")
-        _require(isinstance(scene_characters, list) and len(scene_characters) >= 1, f"{scene_id}.characters must contain at least one character")
-        for c_index, scene_character in enumerate(scene_characters):
-            _require(isinstance(scene_character, dict), f"{scene_id}.characters[{c_index}] must be an object")
-            char_id = slugify(str(scene_character.get("character_id") or scene_character.get("id") or ""))
-            _require(char_id in seen_characters, f"{scene_id} references unknown character: {char_id}")
-            scene_character["character_id"] = char_id
-            scene_character["action"] = normalize_action(scene_character.get("action"))
-            scene_character["expression"] = normalize_expression(scene_character.get("expression"))
-            position = scene_character.setdefault("position", {})
-            position.setdefault("x", 0.35 if c_index == 0 else 0.65)
-            position.setdefault("y", 0.08)
-            position.setdefault("scale", 1.0)
-            position.setdefault("flip", c_index > 0)
-        dialogue = scene.setdefault("dialogue", [])
-        _require(isinstance(dialogue, list), f"{scene_id}.dialogue must be a list")
-        for d_index, line in enumerate(dialogue):
-            _require(isinstance(line, dict), f"{scene_id}.dialogue[{d_index}] must be an object")
-            speaker = slugify(str(line.get("speaker") or "narrator"))
-            _require(speaker == "narrator" or speaker in seen_characters, f"{scene_id} dialogue speaker is unknown: {speaker}")
-            line["speaker"] = speaker
-            _require(bool(str(line.get("text") or "").strip()), f"{scene_id}.dialogue[{d_index}].text is required")
-            line["emotion"] = normalize_expression(line.get("emotion") or "neutral")
-        for sfx in scene.get("sfx") or []:
-            _require(isinstance(sfx, dict), f"{scene_id}.sfx entries must be objects")
-            sfx.setdefault("type", "sparkle")
-            sfx.setdefault("query", sfx["type"])
-            sfx.setdefault("at_seconds", 0.0)
-    story["duration_seconds"] = round(sum(float(s["duration_seconds"]) for s in scenes), 2)
+    for field in ("title", "genre", "characters", "scenes", "duration_seconds"):
+        _require(field in story, f"story missing {field}")
+    _require(story["genre"] in GENRES, f"genre must be one of {sorted(GENRES)}")
+    char_ids = [c.get("id") for c in story["characters"]]
+    _require(set(char_ids) <= CHARACTER_IDS and char_ids, f"characters must be from {sorted(CHARACTER_IDS)}")
+    duration = float(story["duration_seconds"])
+    _require(duration >= 15, "duration_seconds must be at least 15")
+    for scene in story["scenes"]:
+        _require(scene.get("environment") in ENVIRONMENTS, f"environment must be one of {sorted(ENVIRONMENTS)}")
+        _require(scene.get("shots"), "scene needs shots")
+        last_end = 0.0
+        for shot in scene["shots"]:
+            _require(shot.get("type") in SHOT_TYPES, f"unknown shot type {shot.get('type')}")
+            _require(float(shot["end"]) > float(shot["start"]), "shot end must be after start")
+            _require(float(shot["start"]) >= last_end - 0.01, "shots must not overlap")
+            last_end = float(shot["end"])
+            for action in shot.get("actions", []):
+                _require(action.get("character") in CHARACTER_IDS, "action character must be milo or mia")
+                _require(action.get("action") in ACTION_TYPES, f"unknown action {action.get('action')}")
+        for line in scene.get("dialogue", []):
+            _require(line.get("speaker") in CHARACTER_IDS, "dialogue speaker must be milo or mia")
+            _require(bool(str(line.get("text", "")).strip()), "dialogue text required")
+            _require(0 <= float(line["start"]) < duration, "dialogue start outside story duration")
     return story
 
+def _camera_for(shot: dict, positions: dict) -> dict:
+    xs = [p[0] for p in positions.values()]; ys = [p[1] for p in positions.values()]
+    mid = (sum(xs) / len(xs), sum(ys) / len(ys))
+    t = shot["type"]
+    if t == "wide_establishing":
+        return {"position": [0, -11, 3.4], "target": [mid[0] * 0.4, 0.3, 1.0]}
+    if t == "tracking_side":
+        return {"position": [mid[0] - 1.2, -5.6, 1.7], "target": [mid[0], mid[1], 1.1],
+                "move_to": [mid[0] + 1.6, -5.6, 1.7]}
+    if t in ("medium_two_shot", "reaction"):
+        return {"position": [mid[0] + 1.6, -4.4, 1.8], "target": [mid[0], mid[1], 1.1]}
+    if t in ("closeup_reaction", "object_closeup"):
+        return {"position": [mid[0] + 1.9, -2.7, 1.5], "target": [mid[0] + 0.3, mid[1], 0.9]}
+    if t == "over_shoulder":
+        return {"position": [mid[0] - 1.4, -4.8, 2.0], "target": [CHEST_POS[0], CHEST_POS[1], 0.9]}
+    if t == "low_angle":
+        return {"position": [mid[0] + 1.0, -3.4, 0.7], "target": [mid[0], mid[1], 1.3]}
+    return {"position": [0.8, -7.5, 2.6], "target": [1.2, 0.4, 1.0]}  # wide_finale
 
-def scale_story_durations(story: dict[str, Any], target_duration: float | None) -> dict[str, Any]:
-    if not target_duration:
-        return story
-    story = copy.deepcopy(story)
-    scenes = story["scenes"]
-    current = sum(float(s["duration_seconds"]) for s in scenes)
-    if current <= 0:
-        raise StoryValidationError("story duration is zero")
-    factor = float(target_duration) / current
-    durations: list[float] = []
-    for scene in scenes:
-        durations.append(max(2.0, round(float(scene["duration_seconds"]) * factor, 2)))
-    diff = round(float(target_duration) - sum(durations), 2)
-    durations[-1] = round(max(2.0, durations[-1] + diff), 2)
-    for scene, duration in zip(scenes, durations):
-        scene["duration_seconds"] = duration
-    story["duration_seconds"] = round(sum(durations), 2)
-    return story
-
-
-def recompute_timeline(plan: dict[str, Any]) -> dict[str, Any]:
-    transition = float(plan.get("video", {}).get("transition_seconds", 0.25))
-    cumulative = 0.0
-    for index, scene in enumerate(plan.get("scenes", [])):
-        start = max(0.0, cumulative - transition * index)
-        scene["timeline_start_seconds"] = round(start, 3)
-        scene["timeline_end_seconds"] = round(start + float(scene["duration_seconds"]), 3)
-        cumulative += float(scene["duration_seconds"])
-    plan["duration_seconds"] = round(plan["scenes"][-1]["timeline_end_seconds"], 3) if plan.get("scenes") else 0.0
-    return plan
-
-
-def _estimate_dialogue_timing(scene: dict[str, Any]) -> list[dict[str, Any]]:
-    cursor = 0.25
-    lines: list[dict[str, Any]] = []
-    for index, line in enumerate(scene.get("dialogue") or []):
-        words = max(1, len(str(line.get("text") or "").split()))
-        duration = round(0.45 + words * 0.38, 2)
-        lines.append(
-            {
-                "line_index": index,
-                "speaker": line["speaker"],
-                "text": line["text"],
-                "emotion": line.get("emotion", "neutral"),
-                "estimated_start_seconds": round(cursor, 2),
-                "estimated_duration_seconds": duration,
-            }
-        )
-        cursor += duration + 0.25
-    return lines
-
-
-def _derive_effects(scene: dict[str, Any]) -> list[dict[str, Any]]:
-    effects: list[dict[str, Any]] = []
-    for sfx in scene.get("sfx") or []:
-        sfx_type = slugify(str(sfx.get("type") or ""))
-        if sfx_type in {"sparkle", "magic", "magic_sparkle"}:
-            effects.append({"type": "sparkle", "asset_tags": ["sparkle"], "at_seconds": float(sfx.get("at_seconds") or 0), "position": {"x": 0.5, "y": 0.42, "scale": 1.0}})
-        elif sfx_type in {"ghost_whoosh", "whoosh", "spooky_whoosh"}:
-            effects.append({"type": "whoosh", "asset_tags": ["whoosh"], "at_seconds": float(sfx.get("at_seconds") or 0), "position": {"x": 0.68, "y": 0.35, "scale": 1.0}})
-        elif sfx_type in {"rain", "rain_ambience"}:
-            effects.append({"type": "rain", "asset_tags": ["rain"], "at_seconds": float(sfx.get("at_seconds") or 0), "position": {"x": 0.5, "y": 0.55, "scale": 2.2}})
-    return effects
-
-
-def build_render_plan(
-    story: dict[str, Any],
-    catalog: dict[str, Any],
-    settings: dict[str, Any],
-    *,
-    target_duration: float | None = None,
-) -> dict[str, Any]:
+def build_render_plan(story: dict, catalog: dict | None = None, settings: dict | None = None,
+                      target_duration: float | None = None) -> dict:
     story = validate_story(story)
-    story = scale_story_durations(story, target_duration)
-    characters_by_id = {c["id"]: c for c in story["characters"]}
-    resolved_characters: dict[str, Any] = {}
-    for char_id, character in characters_by_id.items():
-        resolved_characters[char_id] = select_character(catalog, character)
-
-    plan: dict[str, Any] = {
-        "title": story["title"],
-        "genre": story["genre"],
-        "logline": story.get("logline", ""),
-        "video": dict(settings.get("video") or {}),
-        "characters": {
-            char_id: {
-                "id": char_id,
-                "name": characters_by_id[char_id].get("name"),
-                "category": characters_by_id[char_id].get("category"),
-                "description": characters_by_id[char_id].get("description"),
-                "voice_profile": characters_by_id[char_id].get("voice_profile"),
-                "asset": resolved_characters[char_id],
-            }
-            for char_id in characters_by_id
-        },
-        "scenes": [],
+    duration = float(story["duration_seconds"])
+    if target_duration and abs(target_duration - duration) > 0.5:
+        scale = float(target_duration) / duration
+        for scene in story["scenes"]:
+            for shot in scene["shots"]:
+                shot["start"] = round(float(shot["start"]) * scale, 2)
+                shot["end"] = round(float(shot["end"]) * scale, 2)
+            for line in scene.get("dialogue", []):
+                line["start"] = round(float(line["start"]) * scale, 2)
+        story["duration_seconds"] = float(target_duration)
+        duration = float(target_duration)
+    positions = dict(START_POSITIONS)
+    shots = []
+    rl_scenes = []
+    for scene in story["scenes"]:
+        for shot in scene["shots"]:
+            shot = dict(shot)
+            shot["camera"] = _camera_for(shot, positions)
+            shot["scene"] = scene["id"]; shot["environment"] = scene["environment"]
+            shots.append(shot)
+            for action in shot.get("actions", []):
+                if action.get("action") == "walk" and action.get("to"):
+                    positions[action["character"]] = (float(action["to"][0]), float(action["to"][1]))
+        first_actions = []
+        for shot in scene["shots"]:
+            for action in shot.get("actions", []):
+                first_actions.append({"character_id": action["character"], "action": action["action"],
+                                      "expression": "neutral"})
+        rl_scenes.append({"id": scene["id"],
+                          "background": {"name": scene["environment"], "category": "outdoor"},
+                          "characters": first_actions[:4], "effects": [], "music": {"mood": story["genre"]}})
+    shots.sort(key=lambda s: float(s["start"]))
+    video = (settings or {}).get("video", {})
+    return {
+        "title": story["title"], "genre": story["genre"], "duration_seconds": duration,
+        "video": {"width": int(video.get("render_width", 1600)), "height": int(video.get("render_height", 900)),
+                  "output_width": int(video.get("width", 1920)), "output_height": int(video.get("height", 1080)),
+                  "fps": int(video.get("fps", 30))},
+        "story": story, "shots": shots, "scenes": rl_scenes,
+        "characters": {"milo": {"category": "boy", "voice_profile": "boy"},
+                       "mia": {"category": "girl", "voice_profile": "girl"}},
     }
 
-    for scene in story["scenes"]:
-        background = select_background(catalog, scene.get("background"))
-        scene_plan: dict[str, Any] = {
-            "id": scene["id"],
-            "duration_seconds": float(scene["duration_seconds"]),
-            "background": background,
-            "camera": scene.get("camera") or {"movement": "static"},
-            "music": scene.get("music") or {},
-            "sfx": scene.get("sfx") or [],
-            "characters": [],
-            "objects": [],
-            "effects": [],
-            "dialogue": _estimate_dialogue_timing(scene),
-        }
-        for index, scene_character in enumerate(scene["characters"]):
-            char_id = scene_character["character_id"]
-            position = dict(scene_character.get("position") or {})
-            position["x"] = min(0.92, max(0.08, float(position.get("x", 0.35 if index == 0 else 0.65))))
-            position["y"] = min(0.75, max(0.0, float(position.get("y", 0.08))))
-            position["scale"] = min(1.6, max(0.45, float(position.get("scale", 1.0))))
-            position["flip"] = bool(position.get("flip", index > 0))
-            scene_plan["characters"].append(
-                {
-                    "character_id": char_id,
-                    "name": characters_by_id[char_id].get("name"),
-                    "action": scene_character["action"],
-                    "expression": scene_character["expression"],
-                    "position": position,
-                    "z_order": index,
-                }
-            )
-        for obj in scene.get("objects") or []:
-            tags = list(obj.get("asset_tags") or [])
-            if obj.get("type"):
-                tags.append(str(obj["type"]))
-            asset = select_asset(catalog, section="Objects", tags=tags, required=False)
-            if asset:
-                scene_plan["objects"].append({"asset": asset, "position": obj.get("position") or {"x": 0.5, "y": 0.35, "scale": 1.0}, "action": obj.get("action") or "idle"})
-        for effect in _derive_effects(scene):
-            asset = select_asset(catalog, section="Effects", tags=effect.get("asset_tags") or [], required=False)
-            if asset:
-                effect = dict(effect)
-                effect["asset"] = asset
-                scene_plan["effects"].append(effect)
-        plan["scenes"].append(scene_plan)
+def recompute_timeline(plan: dict) -> dict:
+    return plan
 
-    return recompute_timeline(plan)
-
-
-def load_json(path: Path | str) -> dict[str, Any]:
+def load_json(path: Path | str) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
-
-def write_json(data: dict[str, Any], path: Path | str) -> Path:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
-    return path
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Build a render plan from a story and asset catalogue")
-    parser.add_argument("--story", required=True)
-    parser.add_argument("--catalog", default=str(PROJECT_ROOT / "temp" / "asset_catalog.json"))
-    parser.add_argument("--settings", default=str(PROJECT_ROOT / "config" / "settings.json"))
-    parser.add_argument("--duration-seconds", type=float)
-    parser.add_argument("--out", default=str(PROJECT_ROOT / "temp" / "plan.json"))
-    args = parser.parse_args()
-    plan = build_render_plan(load_json(args.story), load_json(args.catalog), load_json(args.settings), target_duration=args.duration_seconds)
-    write_json(plan, args.out)
-    print(json.dumps({"title": plan["title"], "scenes": [s["id"] for s in plan["scenes"]], "duration_seconds": plan["duration_seconds"], "out": args.out}, indent=2))
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+def write_json(data: Any, path: Path | str) -> Path:
+    p = Path(path); p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return p
