@@ -9,11 +9,11 @@
     "sfx_volume": 0.65
   },
   "groq": {
-    "default_model": "openai/gpt-oss-120b",
     "endpoint": "https://api.groq.com/openai/v1/chat/completions",
     "max_tokens": 7000,
     "model_env": "GROQ_MODEL",
-    "temperature": 0.85
+    "temperature": 0.85,
+    "model": "openai/gpt-oss-120b"
   },
   "paths": {
     "asset_library": "assets/metadata/registry.json",
