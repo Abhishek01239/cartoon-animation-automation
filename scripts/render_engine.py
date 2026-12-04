@@ -83,9 +83,13 @@ def render_frames(plan_path: Path | str, *, work_dir: Path | str, retries: int =
             last_error = None
             for attempt in range(retries + 1):
                 result = subprocess.run(cmd, capture_output=True, text=True)
-                if result.returncode == 0:
+                produced = _existing_frames(frames_dir)
+                missing_chunk = [i for i in range(cursor, chunk_end + 1) if i not in produced]
+                output_tail = (result.stdout + "\n" + result.stderr)[-1200:]
+                if result.returncode == 0 and not missing_chunk and "Traceback" not in output_tail:
                     break
-                last_error = f"frames {cursor}-{chunk_end} attempt {attempt + 1}: rc={result.returncode} {result.stderr[-400:]}"
+                last_error = (f"frames {cursor}-{chunk_end} attempt {attempt + 1}: rc={result.returncode} "
+                              f"missing={missing_chunk[:5]} output: {output_tail}")
             else:
                 raise RuntimeError(f"Blender 3D render failed: {last_error}")
             cursor = chunk_end + 1
