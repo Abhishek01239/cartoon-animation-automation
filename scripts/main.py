@@ -21,7 +21,7 @@ from dialogue_engine import load_voice_profiles, synthesize_line
 from groq_story import generate_story, load_story_file
 from lip_sync import probe_duration
 from quality_control import run_qc, write_report
-from render_engine import render_all, render_frames
+from render_engine import IncompleteRender, render_all, render_frames
 from rl_feedback import guidance_and_genre, record_upload, refresh_from_analytics, rl_settings
 from scene_planner import build_render_plan, load_json, write_json
 from sound_engine import prepare_audio
@@ -192,6 +192,7 @@ def main() -> int:
     parser.add_argument("--sample-story", action="store_true", help="Use config/sample_story.json for a local smoke test")
     parser.add_argument("--no-download-audio", action="store_true", help="Use synthesised local audio (default behaviour)")
     parser.add_argument("--prepare-only", action="store_true", help="Create story, plan and audio without rendering")
+    parser.add_argument("--resume", action="store_true", help="Reuse an existing plan/audio in the work dir and render only missing frames")
     parser.add_argument("--render-scene", help="Render frames from an existing prepared plan")
     parser.add_argument("--combine-only", action="store_true", help="Assemble already rendered frames and run QC")
     parser.add_argument("--retries", type=int, default=2)
@@ -209,20 +210,34 @@ def main() -> int:
     work_dir.mkdir(parents=True, exist_ok=True)
 
     if args.render_scene:
-        out = render_frames(work_dir / "plan.json", work_dir=work_dir, retries=args.retries, blender_binary=args.blender or None)
+        try:
+            out = render_frames(work_dir / "plan.json", work_dir=work_dir, retries=args.retries, blender_binary=args.blender or None)
+        except IncompleteRender as exc:
+            print(json.dumps({"status": "incomplete", **exc.progress}, indent=2))
+            return 75
         print(json.dumps({"frames_dir": str(out)}, indent=2))
         return 0
     if args.combine_only:
         result = combine_and_qc(args, settings, work_dir)
         print(json.dumps({"final_video": result["final_video"], "passed": result["report"]["passed"], "youtube": result.get("youtube")}, indent=2))
         return 0
-    prepared = prepare(args, settings, work_dir)
+    if args.resume and (work_dir / "plan.json").exists() and (work_dir / "audio_timeline.json").exists():
+        log("resume", "Reusing existing plan and audio; rendering only missing frames")
+        prepared = {"plan": load_json(work_dir / "plan.json"), "audio_timeline": load_json(work_dir / "audio_timeline.json"),
+                    "scene_ids": [scene["id"] for scene in load_json(work_dir / "plan.json").get("story", {}).get("scenes", [])]}
+    else:
+        prepared = prepare(args, settings, work_dir)
     if args.prepare_only:
         print(json.dumps({"title": prepared["plan"]["title"], "scene_ids": prepared["scene_ids"],
                           "duration_seconds": prepared["plan"]["duration_seconds"]}, indent=2))
         return 0
     log("render", "Rendering 3D cartoon with Blender")
-    render_all(work_dir / "plan.json", work_dir=work_dir, retries=args.retries, blender_binary=args.blender or None)
+    try:
+        render_all(work_dir / "plan.json", work_dir=work_dir, retries=args.retries, blender_binary=args.blender or None)
+    except IncompleteRender as exc:
+        log("render", f"Render budget reached at {exc.progress.get('percent')}%; progress saved for restart")
+        print(json.dumps({"status": "incomplete", **exc.progress}, indent=2))
+        return 75
     result = combine_and_qc(args, settings, work_dir, prepared=prepared)
     print(json.dumps({"final_video": result["final_video"], "passed": result["report"]["passed"],
                       "duration_seconds": result["report"].get("duration_seconds"), "youtube": result.get("youtube")}, indent=2))

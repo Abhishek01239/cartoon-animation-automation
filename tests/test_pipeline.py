@@ -4,6 +4,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from scene_planner import validate_story, build_render_plan, StoryValidationError
 from asset_manager import scan_library
 from groq_story import load_story_file
+from render_engine import _missing_ranges, render_frames
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -13,6 +14,24 @@ class Test3DPipeline(unittest.TestCase):
 
     def test_sample_story_valid(self):
         validate_story(self.story)
+
+    def test_missing_frame_ranges(self):
+        self.assertEqual(_missing_ranges({1, 2, 5}, 6), [(3, 4), (6, 6)])
+        self.assertEqual(_missing_ranges(set(range(1, 7)), 6), [])
+
+    def test_render_resume_skips_existing_frames(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            (work / "frames").mkdir()
+            plan = {"duration_seconds": 1, "video": {"fps": 30, "width": 1600, "height": 900}}
+            (work / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+            for i in range(1, 32):
+                (work / "frames" / f"frame_{i:04d}.jpg").write_bytes(b"x")
+            out = render_frames(work / "plan.json", work_dir=work)
+            self.assertEqual(out, work / "frames")
+            progress = json.loads((work / "render_progress.json").read_text(encoding="utf-8"))
+            self.assertTrue(progress["complete"])
 
     def test_unknown_character_rejected(self):
         bad = json.loads(json.dumps(self.story))

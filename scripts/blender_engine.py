@@ -20,24 +20,24 @@ from character_animation import (F, key_bone, key_obj, walk_cycle, idle, talk_ge
 
 CHARACTERS = {
     "milo": {"name": "Milo", "height": 1.85, "skin": (1.0, 0.76, 0.58), "hair": (0.25, 0.12, 0.05),
-             "top": (0.92, 0.12, 0.14), "bottom": (0.10, 0.28, 0.85), "shoes": (0.95, 0.95, 0.95), "girl": False},
+             "top": (0.92, 0.12, 0.14), "bottom": (0.10, 0.28, 0.85), "shoes": (0.85, 0.12, 0.12), "girl": False, "hoodie": True},
     "mia": {"name": "Mia", "height": 1.78, "skin": (1.0, 0.78, 0.60), "hair": (0.10, 0.06, 0.04),
-            "top": (1.0, 0.35, 0.55), "bottom": (0.15, 0.35, 0.90), "shoes": (1.0, 0.45, 0.65), "girl": True},
+            "top": (1.0, 0.35, 0.55), "bottom": (0.15, 0.35, 0.90), "shoes": (1.0, 0.45, 0.65), "girl": True, "skirt": True, "headband": True, "flower": True},
     "arjun": {"name": "Arjun", "height": 1.95, "skin": (0.98, 0.72, 0.52), "hair": (0.08, 0.05, 0.04),
-              "top": (0.12, 0.12, 0.16), "bottom": (0.12, 0.25, 0.70), "shoes": (0.10, 0.10, 0.12), "girl": False},
+              "top": (0.12, 0.12, 0.16), "bottom": (0.12, 0.25, 0.70), "shoes": (0.10, 0.10, 0.12), "girl": False, "hoodie": True},
     "sara": {"name": "Sara", "height": 1.88, "skin": (1.0, 0.78, 0.60), "hair": (0.35, 0.18, 0.08),
-             "top": (0.98, 0.75, 0.10), "bottom": (0.15, 0.35, 0.90), "shoes": (0.95, 0.95, 0.95), "girl": True, "long_hair": True},
+             "top": (0.98, 0.75, 0.10), "bottom": (0.15, 0.35, 0.90), "shoes": (0.95, 0.95, 0.95), "girl": True, "long_hair": True, "wavy": True},
     "grandpa": {"name": "Grandpa", "height": 1.80, "skin": (1.0, 0.76, 0.58), "hair": (0.85, 0.85, 0.88),
                 "top": (0.30, 0.42, 0.25), "bottom": (0.45, 0.32, 0.18), "shoes": (0.25, 0.15, 0.08), "girl": False,
-                "glasses": True, "mustache": True},
+                "glasses": True, "mustache": True, "vest": True, "cane": True},
     "grandma": {"name": "Grandma", "height": 1.70, "skin": (1.0, 0.78, 0.62), "hair": (0.80, 0.80, 0.85),
-                "top": (0.55, 0.30, 0.75), "bottom": (0.55, 0.30, 0.75), "shoes": (0.20, 0.12, 0.25), "girl": True,
+                "top": (0.55, 0.30, 0.75), "bottom": (0.55, 0.30, 0.75), "shoes": (0.20, 0.12, 0.25), "girl": True, "skirt": True, "bun": True, "cardigan": True,
                 "glasses": True},
     "chotu": {"name": "Chotu", "height": 1.45, "skin": (0.98, 0.72, 0.52), "hair": (0.10, 0.06, 0.04),
-              "top": (0.15, 0.75, 0.25), "bottom": (0.10, 0.45, 0.30), "shoes": (0.95, 0.95, 0.95), "girl": False},
+              "top": (0.15, 0.75, 0.25), "bottom": (0.10, 0.45, 0.30), "shoes": (0.95, 0.95, 0.95), "girl": False, "curly": True},
     "villain": {"name": "Villain", "height": 2.0, "skin": (0.95, 0.70, 0.55), "hair": (0.05, 0.05, 0.08),
                 "top": (0.10, 0.08, 0.20), "bottom": (0.08, 0.08, 0.15), "shoes": (0.05, 0.05, 0.08), "girl": False,
-                "coat": True},
+                "coat": True, "collar": True},
 }
 START_POSITIONS = {"milo": (-6.0, 0.0), "mia": (-6.8, 0.9), "arjun": (-6.2, -0.6), "sara": (-6.6, 0.5),
                    "grandpa": (-6.4, 0.9), "grandma": (-6.9, 0.2), "chotu": (-5.8, 1.2),
@@ -148,15 +148,62 @@ def build_character(cid: str, spec: dict):
     bone_parent(parts["torso"], arm, "spine")
     parts["hips"] = sphere(cid + "_hips", (0, 0, 0.78), (0.22, 0.26, 0.18), bottom)
     bone_parent(parts["hips"], arm, "hips")
-    if spec["girl"]:
+    if spec.get("skirt"):
         skirt = cone(cid + "_skirt", (0, 0, 0.66), 0.34, 0.17, 0.38, bottom)
         bone_parent(skirt, arm, "hips")
+    # catalog outfit details
+    accent = mat(cid + "_accent", (0.98, 0.98, 0.98), 0.4)
+    collar = torus(cid + "_collar", (0.02, 0, 1.30), 0.13, 0.035, top, rot=(0, 0, 0))
+    bone_parent(collar, arm, "spine")
+    if spec.get("hoodie"):
+        pocket = box(cid + "_pocket", (0.22, 0, 0.92), (0.03, 0.13, 0.09), top, bevel=0.01)
+        bone_parent(pocket, arm, "spine")
+        for side, sy in (("L", 0.05), ("R", -0.05)):
+            string = cyl(cid + "_string" + side, (0.23, sy, 1.16), 0.012, 0.16, accent)
+            bone_parent(string, arm, "spine")
+    if spec.get("flower"):
+        center = sphere(cid + "_flower_c", (0.245, 0, 1.12), (0.02, 0.035, 0.035), mat(cid + "_flc", (1.0, 0.85, 0.2), 0.4))
+        bone_parent(center, arm, "spine")
+        petal_mat = mat(cid + "_petal", (1.0, 0.95, 0.98), 0.4)
+        for i in range(5):
+            ang = i * 1.256
+            petal = sphere(cid + f"_petal{i}", (0.245, 0.055 * math.cos(ang), 1.12 + 0.055 * math.sin(ang)), (0.015, 0.03, 0.03), petal_mat)
+            bone_parent(petal, arm, "spine")
+    if spec.get("vest") or spec.get("cardigan") or spec.get("coat"):
+        for i, bz in enumerate((1.18, 1.04, 0.90)):
+            btn = sphere(cid + f"_btn{i}", (0.24, 0, bz), (0.02, 0.025, 0.025), accent if not spec.get("coat") else mat(cid + "_btnm", (0.6, 0.6, 0.7), 0.3))
+            bone_parent(btn, arm, "spine")
+    if spec.get("vest"):
+        shirt = box(cid + "_shirt", (0.20, 0, 1.08), (0.04, 0.10, 0.22), accent, bevel=0.01)
+        bone_parent(shirt, arm, "spine")
+    if spec.get("collar"):
+        high = cone(cid + "_highcollar", (-0.03, 0, 1.34), 0.20, 0.13, 0.22, top)
+        bone_parent(high, arm, "spine")
     neck = cyl(cid + "_neck", (0, 0, 1.34), 0.07, 0.14, skin)
     bone_parent(neck, arm, "spine")
     head_mesh = sphere(cid + "_head", (0.02, 0, 1.54), (0.27, 0.26, 0.29), skin)
     bone_parent(head_mesh, arm, "head")
     hair_top = sphere(cid + "_hair", (-0.04, 0, 1.68), (0.27, 0.27, 0.19), hair)
     bone_parent(hair_top, arm, "head")
+    if spec.get("curly"):
+        for i, (hx, hy, hz) in enumerate([(0.10, -0.14, 1.78), (0.14, -0.05, 1.84), (0.14, 0.06, 1.84), (0.10, 0.15, 1.78), (0.02, -0.18, 1.72), (0.02, 0.19, 1.72)]):
+            curl = sphere(cid + f"_curl{i}", (hx, hy, hz), (0.085, 0.085, 0.085), hair)
+            bone_parent(curl, arm, "head")
+    if spec.get("bun"):
+        bun_top = sphere(cid + "_buntop", (-0.05, 0, 1.86), (0.13, 0.13, 0.11), hair)
+        bone_parent(bun_top, arm, "head")
+    if spec.get("mustache"):
+        for side, sy in (("L", 0.24), ("R", -0.24)):
+            puff = sphere(cid + "_sidehair" + side, (-0.02, sy, 1.66), (0.10, 0.08, 0.12), hair)
+            bone_parent(puff, arm, "head")
+    if spec.get("wavy"):
+        for side, sy in (("L", 0.25), ("R", -0.25)):
+            for j, wz in enumerate((1.55, 1.35, 1.15)):
+                wave_s = sphere(cid + f"_wave{side}{j}", (-0.06 + 0.03 * (j % 2), sy, wz), (0.10, 0.09, 0.13), hair)
+                bone_parent(wave_s, arm, "head")
+    if spec.get("headband"):
+        band = torus(cid + "_headband", (0.0, 0, 1.66), 0.25, 0.022, mat(cid + "_band", (1.0, 0.35, 0.55), 0.4), rot=(0, math.radians(90), 0))
+        bone_parent(band, arm, "head")
     if spec["girl"]:
         back = sphere(cid + "_hairback", (-0.19, 0, 1.40), (0.15, 0.23, 0.32), hair)
         bone_parent(back, arm, "head")
@@ -176,12 +223,20 @@ def build_character(cid: str, spec: dict):
         obj_parent(eye, head_mesh); face[f"eye{side}"] = eye; face[f"eye{side}_scale"] = tuple(eye.scale)
         pupil = sphere(cid + "_pupil" + side, (0.275, sy, 1.58), (0.02, 0.035, 0.05), black)
         obj_parent(pupil, head_mesh)
+        hl = sphere(cid + "_hl" + side, (0.285, sy - 0.015, 1.605), (0.008, 0.012, 0.012), white)
+        obj_parent(hl, head_mesh)
+        if spec["girl"]:
+            lash = box(cid + "_lash" + side, (0.26, sy + (0.06 if side == "L" else -0.06), 1.665), (0.015, 0.05, 0.012), black, bevel=0)
+            obj_parent(lash, head_mesh)
         cheek = sphere(cid + "_cheek" + side, (0.22, sy * 1.7, 1.46), (0.02, 0.05, 0.03), pink)
         obj_parent(cheek, head_mesh)
         brow = box(cid + "_brow" + side, (0.25, sy, 1.70), (0.02, 0.085, 0.016), hair, bevel=0.005)
         obj_parent(brow, head_mesh); face[f"brow{side}"] = brow; face[f"brow{side}_base"] = tuple(brow.location)
     nose = sphere(cid + "_nose", (0.27, 0, 1.50), (0.035, 0.03, 0.035), skin)
     obj_parent(nose, head_mesh)
+    for side, sy in (("L", 0.26), ("R", -0.26)):
+        ear = sphere(cid + "_ear" + side, (0.0, sy, 1.52), (0.05, 0.03, 0.07), skin)
+        obj_parent(ear, head_mesh)
     if spec.get("glasses"):
         for side, sy in (("L", 0.10), ("R", -0.10)):
             lens = torus(cid + "_lens" + side, (0.27, sy, 1.58), 0.085, 0.012, black, rot=(0, math.radians(90), 0))
@@ -210,12 +265,19 @@ def build_character(cid: str, spec: dict):
         bone_parent(hand, arm, f"forearm.{side}"); hands[side] = hand
         th = cyl(cid + "_thigh" + side, (0, sy * 0.135, 0.62), 0.075, 0.38, bottom)
         bone_parent(th, arm, f"thigh.{side}")
-        shin_mat = skin if spec["girl"] else bottom
+        shin_mat = skin if spec.get("skirt") else bottom
         sh = cyl(cid + "_shin" + side, (0, sy * 0.14, 0.27), 0.06, 0.36, shin_mat)
         bone_parent(sh, arm, f"shin.{side}")
         shoe = box(cid + "_shoe" + side, (0.06, sy * 0.14, 0.05), (0.16, 0.09, 0.06), shoes)
         bone_parent(shoe, arm, f"shin.{side}")
+        sole = box(cid + "_sole" + side, (0.06, sy * 0.14, 0.015), (0.17, 0.095, 0.02), white, bevel=0.01)
+        bone_parent(sole, arm, f"shin.{side}")
 
+    if spec.get("cane"):
+        cane = cyl(cid + "_cane", (0.10, -0.44, 0.35), 0.018, 0.70, mat(cid + "_cane_m", (0.35, 0.20, 0.10), 0.5))
+        bone_parent(cane, arm, "forearm.R")
+        handle = torus(cid + "_cane_h", (0.10, -0.44, 0.72), 0.05, 0.014, mat(cid + "_cane_m2", (0.35, 0.20, 0.10), 0.5), rot=(0, math.radians(90), 0))
+        bone_parent(handle, arm, "forearm.R")
     scale = spec["height"] / 1.85
     arm.scale = (scale, scale, scale)
     return {"arm": arm, "face": face, "hands": hands, "head_mesh": head_mesh}
@@ -302,6 +364,16 @@ def build_schoolyard_scenery():
         box(f"Fence{i}", (-6.4 + i * 1.6, 4.4, 0.35), (0.07, 0.05, 0.35), white, bevel=0)
     box("BenchSeat", (-3.4, 2.0, 0.45), (0.8, 0.25, 0.06), brown)
     box("BenchBack", (-3.4, 2.22, 0.75), (0.8, 0.05, 0.25), brown)
+    # catalog extras: basketball hoop, bushes, flowers, sign board
+    cyl("HoopPole", (5.2, 2.6, 1.1), 0.05, 2.2, mat("hoopm", (0.3, 0.3, 0.35), 0.5))
+    box("Backboard", (5.2, 2.45, 2.15), (0.45, 0.04, 0.32), white, bevel=0)
+    torus("Hoop", (5.2, 2.30, 1.95), 0.16, 0.02, red)
+    box("SchoolSign", (0, 5.92, 2.15), (0.9, 0.04, 0.22), red, bevel=0)
+    for i, (bx, by) in enumerate([(-2.6, 3.4), (2.8, 3.6), (-5.6, 2.4), (5.8, 2.2)]):
+        sphere(f"SBush{i}", (bx, by, 0.32), (0.5, 0.45, 0.36), dgreen)
+    fm = [mat("sf_pink", (1.0, 0.4, 0.6), 0.5), mat("sf_yellow", (1.0, 0.85, 0.2), 0.5)]
+    for i in range(14):
+        sphere(f"SFlower{i}", (-6 + (i * 0.93) % 12, 3.9 - (i % 3) * 0.3, 0.08), (0.06, 0.06, 0.06), fm[i % 2])
     return build_clouds(white)
 
 def build_beach_scenery():
@@ -320,6 +392,14 @@ def build_beach_scenery():
             cone(f"PalmLeaf{i}_{j}", (tx + 0.5 * math.cos(j * 1.26), ty + 0.5 * math.sin(j * 1.26), 2.95),
                  0.28, 0.02, 1.1, dgreen, rot=(math.radians(70), 0, j * 1.26))
     sphere("BeachBallDecor", (-2.6, -1.2, 0.22), (0.22, 0.22, 0.22), mat("bball", (0.95, 0.30, 0.30), 0.4))
+    # catalog extras: umbrella, towel, bucket, starfish, shells
+    cyl("UmbrellaPole", (2.8, 1.4, 0.8), 0.03, 1.6, white, rot=(0, 0.15, 0))
+    cone("Umbrella", (2.95, 1.4, 1.75), 1.1, 0.05, 0.45, mat("umb", (0.95, 0.35, 0.35), 0.5))
+    box("Towel", (2.8, 0.4, 0.02), (0.7, 0.45, 0.02), mat("towel", (0.25, 0.65, 0.95), 0.7), bevel=0)
+    cyl("Bucket", (-1.8, 0.6, 0.14), 0.16, 0.28, mat("bucket", (0.95, 0.75, 0.15), 0.5))
+    sphere("Starfish", (-0.8, -0.6, 0.05), (0.16, 0.16, 0.04), mat("starfish", (0.98, 0.55, 0.20), 0.6))
+    for i in range(6):
+        sphere(f"Shell{i}", (-3 + i * 1.1, -1.4 + (i % 2) * 0.5, 0.04), (0.07, 0.06, 0.03), mat(f"shell{i}", (1.0, 0.85, 0.75), 0.5))
     return build_clouds(white)
 
 def build_kitchen_scenery():
@@ -336,6 +416,16 @@ def build_kitchen_scenery():
     box("Table", (2.6, 1.6, 0.42), (0.85, 0.5, 0.05), wood)
     for i, (cx, cy) in enumerate([(1.9, 1.1), (3.3, 1.1), (1.9, 2.1), (3.3, 2.1)]):
         box(f"Chair{i}", (cx, cy, 0.25), (0.2, 0.2, 0.25), mat(f"chair{i}", (0.20, 0.45, 0.85), 0.6))
+    # catalog extras: upper cabinets, stove, sink, fridge handle, fruit bowl, kettle
+    for i, cx in enumerate((-2.6, -1.5, -0.4)):
+        box(f"Cabinet{i}", (cx, 3.9, 2.6), (0.5, 0.3, 0.55), wood)
+    box("Stove", (-2.2, 3.35, 0.55), (0.55, 0.5, 0.08), mat("stove", (0.15, 0.15, 0.18), 0.4), bevel=0)
+    box("Sink", (-0.6, 3.35, 0.98), (0.5, 0.4, 0.05), mat("sink", (0.7, 0.75, 0.8), 0.3), bevel=0)
+    box("FridgeHandle", (2.95, 3.0, 1.1), (0.03, 0.03, 0.35), mat("handle", (0.5, 0.5, 0.55), 0.3), bevel=0)
+    cyl("FruitBowl", (2.6, 1.6, 0.52), 0.22, 0.08, mat("bowl", (0.9, 0.4, 0.2), 0.4))
+    for i, (fx, fy, fc) in enumerate([(2.5, 1.5, (0.9, 0.2, 0.2)), (2.7, 1.65, (1.0, 0.6, 0.1)), (2.6, 1.75, (0.95, 0.85, 0.2))]):
+        sphere(f"Fruit{i}", (fx, fy, 0.62), (0.07, 0.07, 0.07), mat(f"fruit{i}", fc, 0.4))
+    cyl("Kettle", (-2.2, 3.3, 0.72), 0.11, 0.22, mat("kettle", (0.75, 0.78, 0.82), 0.3))
     return []
 
 def build_living_room_scenery():
@@ -353,6 +443,17 @@ def build_living_room_scenery():
     box("Bookshelf", (-3.4, 3.8, 1.0), (0.6, 0.25, 1.0), wood)
     cyl("LampPost", (-2.2, 3.4, 0.8), 0.04, 1.6, mat("lampm", (0.4, 0.4, 0.45), 0.5))
     sphere("LampShade", (-2.2, 3.4, 1.7), (0.22, 0.22, 0.18), mat("shade", (1.0, 0.9, 0.6), 0.4, emit=(1.0, 0.85, 0.5), emit_strength=0.8))
+    # catalog extras: rug, cushions, coffee table, books, plant, TV screen glow
+    box("Rug", (0.6, 1.6, 0.02), (1.6, 1.1, 0.02), mat("rug", (0.85, 0.35, 0.35), 0.8), bevel=0)
+    for i, cx in enumerate((-0.7, 0.7)):
+        box(f"Cushion{i}", (cx, 3.35, 0.62), (0.28, 0.12, 0.28), mat(f"cush{i}", (1.0, 0.75, 0.25), 0.6))
+    box("CoffeeTable", (0.6, 2.2, 0.25), (0.7, 0.4, 0.05), wood)
+    box("TVScreen", (3.2, 3.55, 1.05), (0.75, 0.02, 0.42), mat("screen", (0.35, 0.65, 1.0), 0.2, emit=(0.3, 0.6, 1.0), emit_strength=0.7), bevel=0)
+    book_cols = [(0.9, 0.3, 0.3), (0.3, 0.6, 0.9), (0.95, 0.8, 0.25), (0.4, 0.8, 0.4)]
+    for i in range(8):
+        box(f"Book{i}", (-3.65 + i * 0.13, 3.62, 1.25), (0.05, 0.06, 0.22), mat(f"book{i}", book_cols[i % 4], 0.5), bevel=0)
+    cyl("PlantPot", (4.6, 3.4, 0.18), 0.16, 0.36, mat("pot", (0.85, 0.45, 0.25), 0.6))
+    sphere("Plant", (4.6, 3.4, 0.65), (0.3, 0.3, 0.35), mat("plant", (0.15, 0.6, 0.25), 0.6))
     return []
 
 def build_forest_scenery():
@@ -369,6 +470,17 @@ def build_forest_scenery():
     for i, (tx, ty, sc) in enumerate([(3.5, 3.5, 1.2), (5.5, 2.0, 1.0), (-2.0, 4.0, 1.1), (0.5, 5.0, 1.3), (-6.5, 1.5, 0.9), (6.8, 0.8, 1.1)]):
         cyl(f"PineTrunk{i}", (tx, ty, 0.5 * sc), 0.10 * sc, 1.0 * sc, brown)
         cone(f"Pine{i}", (tx, ty, 1.8 * sc), 0.85 * sc, 0.05, 2.2 * sc, pine)
+    # catalog extras: cabin window/chimney, mushrooms, rocks, bushes, round trees
+    box("CabinWindow", (-4.5, 4.58, 1.15), (0.3, 0.04, 0.3), mat("cwin", (1.0, 0.85, 0.5), 0.3, emit=(1.0, 0.8, 0.4), emit_strength=0.8), bevel=0)
+    box("Chimney", (-3.8, 5.5, 2.6), (0.18, 0.18, 0.4), mat("chim", (0.45, 0.4, 0.4), 0.7))
+    for i, (mx, my) in enumerate([(-2.5, 1.8), (2.2, 2.6), (4.8, 1.2), (-5.5, 0.6)]):
+        cyl(f"MushStem{i}", (mx, my, 0.08), 0.05, 0.16, white)
+        cone(f"MushCap{i}", (mx, my, 0.22), 0.14, 0.02, 0.12, mat(f"mcap{i}", (0.9, 0.25, 0.25), 0.5))
+    for i, (rx, ry, rs) in enumerate([(1.5, 3.2, 0.3), (-3.2, 2.8, 0.4), (6.0, 3.0, 0.35)]):
+        sphere(f"Rock{i}", (rx, ry, rs * 0.5), (rs, rs * 0.8, rs * 0.6), mat(f"rock{i}", (0.55, 0.55, 0.6), 0.8))
+    for i, (tx, ty) in enumerate([(-1.5, 5.2), (4.2, 4.6)]):
+        cyl(f"RoundTrunk{i}", (tx, ty, 0.6), 0.11, 1.2, brown)
+        sphere(f"RoundTree{i}", (tx, ty, 1.7), (0.75, 0.75, 0.8), mat(f"rtree{i}", (0.15, 0.55, 0.22), 0.7))
     return build_clouds(white)
 
 ENVIRONMENT_BUILDERS = {
@@ -389,19 +501,27 @@ def build_prop(prop_name, gold):
         b = box("GiftBox", (KEY_POS[0], KEY_POS[1], 0.16), (0.16, 0.16, 0.14), red); obj_parent(b, group)
         r1 = box("GiftRibbon1", (KEY_POS[0], KEY_POS[1], 0.30), (0.17, 0.04, 0.02), gold, bevel=0); obj_parent(r1, group)
         r2 = box("GiftRibbon2", (KEY_POS[0], KEY_POS[1], 0.30), (0.04, 0.17, 0.02), gold, bevel=0); obj_parent(r2, group)
+        for i, by in enumerate((0.08, -0.08)):
+            bow = sphere(f"GiftBow{i}", (KEY_POS[0], KEY_POS[1] + by, 0.36), (0.07, 0.05, 0.04), gold); obj_parent(bow, group)
         hb = box("GiftBoxH", (0.05, -0.40, 0.60), (0.11, 0.11, 0.10), red); obj_parent(hb, hand)
     elif prop_name == "ball":
         bm = mat("ball", (0.95, 0.95, 0.95), 0.35)
         b = sphere("Ball", (KEY_POS[0], KEY_POS[1], 0.17), (0.17, 0.17, 0.17), bm); obj_parent(b, group)
+        patch = mat("ballpatch", (0.08, 0.08, 0.10), 0.4)
+        for i, (px, py, pz) in enumerate([(0.12, 0.08, 0.24), (-0.10, -0.10, 0.22), (0.02, 0.15, 0.12)]):
+            pt = sphere(f"BallPatch{i}", (KEY_POS[0] + px, KEY_POS[1] + py, pz), (0.05, 0.05, 0.03), patch); obj_parent(pt, group)
         hb = sphere("BallH", (0.05, -0.40, 0.62), (0.11, 0.11, 0.11), bm); obj_parent(hb, hand)
     elif prop_name == "trophy":
         base = cyl("TrophyBase", (KEY_POS[0], KEY_POS[1], 0.05), 0.10, 0.08, gold); obj_parent(base, group)
         cup = cone("TrophyCup", (KEY_POS[0], KEY_POS[1], 0.24), 0.05, 0.13, 0.22, gold); obj_parent(cup, group)
+        for i, hy in enumerate((0.16, -0.16)):
+            hd = torus(f"TrophyHandle{i}", (KEY_POS[0], KEY_POS[1] + hy, 0.26), 0.07, 0.015, gold, rot=(math.radians(90), 0, 0)); obj_parent(hd, group)
         hc = cone("TrophyCupH", (0.05, -0.40, 0.66), 0.03, 0.08, 0.15, gold); obj_parent(hc, hand)
     else:  # golden_key
         ring = torus("KeyRing", (KEY_POS[0], KEY_POS[1], 0.07), 0.09, 0.022, gold); obj_parent(ring, group)
         shaft = cyl("KeyShaft", (KEY_POS[0] + 0.18, KEY_POS[1], 0.07), 0.022, 0.24, gold, rot=(0, math.radians(90), 0)); obj_parent(shaft, group)
         tooth = box("KeyTooth", (KEY_POS[0] + 0.26, KEY_POS[1] + 0.04, 0.07), (0.03, 0.05, 0.02), gold, bevel=0); obj_parent(tooth, group)
+        tooth2 = box("KeyTooth2", (KEY_POS[0] + 0.20, KEY_POS[1] + 0.04, 0.07), (0.03, 0.04, 0.02), gold, bevel=0); obj_parent(tooth2, group)
         hr = torus("KeyRingH", (0.1, -0.40, 0.62), 0.09, 0.022, gold); obj_parent(hr, hand)
         hs = cyl("KeyShaftH", (0.28, -0.40, 0.62), 0.022, 0.24, gold, rot=(0, math.radians(90), 0)); obj_parent(hs, hand)
     return group, hand
@@ -462,6 +582,11 @@ def build_dog():
         eye = sphere("DogEye" + side, (0.50, sy, 0.66), (0.025, 0.03, 0.035), dark); obj_parent(eye, head_pivot)
         ear = cone("DogEar" + side, (0.34, sy * 1.6, 0.66), 0.07, 0.01, 0.20, fur, rot=(0, 0.5, 0)); obj_parent(ear, head_pivot)
     collar = torus("DogCollar", (0.30, 0, 0.52), 0.14, 0.025, red, rot=(0, math.radians(90), 0)); obj_parent(collar, root)
+    tag = sphere("DogTag", (0.42, 0, 0.40), (0.03, 0.03, 0.03), mat("dog_tag", (1.0, 0.8, 0.2), 0.3, metal=0.4)); obj_parent(tag, root)
+    tongue = box("DogTongue", (0.60, 0, 0.44), (0.07, 0.035, 0.05), mat("dog_tongue", (1.0, 0.5, 0.6), 0.5)); obj_parent(tongue, head_pivot)
+    blaze = sphere("DogBlaze", (0.50, 0, 0.68), (0.06, 0.05, 0.09), cream); obj_parent(blaze, head_pivot)
+    for side, sy in (("L", 0.15), ("R", -0.15)):
+        flop = sphere("DogFlop" + side, (0.32, sy, 0.58), (0.07, 0.04, 0.13), fur); obj_parent(flop, head_pivot)
     tail_pivot = empty("DogTailPivot", (-0.32, 0, 0.52)); obj_parent(tail_pivot, root)
     tail = cyl("DogTail", (-0.44, 0, 0.62), 0.035, 0.28, fur, rot=(0, math.radians(-50), 0)); obj_parent(tail, tail_pivot)
     legs = []
@@ -509,6 +634,8 @@ def main():
     p.add_argument("--width", type=int, default=1920)
     p.add_argument("--height", type=int, default=1080)
     p.add_argument("--test", action="store_true")
+    p.add_argument("--frame-start", type=int, default=0)
+    p.add_argument("--frame-end", type=int, default=0)
     args = p.parse_args(argv)
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
     audio = json.loads(Path(args.audio).read_text(encoding="utf-8"))
@@ -517,7 +644,7 @@ def main():
 
     bpy.ops.object.select_all(action="SELECT"); bpy.ops.object.delete()
     scene = bpy.context.scene
-    scene.frame_start = 1; scene.frame_end = end_frame; scene.render.fps = FPS
+    scene.frame_start = args.frame_start or 1; scene.frame_end = args.frame_end or end_frame; scene.render.fps = FPS
     try:
         scene.render.engine = "BLENDER_EEVEE_NEXT"
     except Exception:
