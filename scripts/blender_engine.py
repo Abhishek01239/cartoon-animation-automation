@@ -686,6 +686,7 @@ def main():
     nt.links.new(hsv.outputs["Image"], comp.inputs["Image"])
 
     story_char_ids = [c["id"] for c in story.get("characters", [])]
+    character_animation.MOTION_V2 = int(plan.get("motion_version", 1)) >= 2
     def _spec_for(entry):
         base = dict(CHARACTERS.get(entry["id"], {"name": entry.get("name", entry["id"]), "height": 1.8,
                     "skin": (1.0, 0.76, 0.58), "hair": (0.2, 0.1, 0.05), "top": (0.3, 0.5, 0.9),
