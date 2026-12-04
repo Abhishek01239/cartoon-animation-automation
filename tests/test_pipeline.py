@@ -5,6 +5,7 @@ from scene_planner import validate_story, build_render_plan, StoryValidationErro
 from asset_manager import scan_library
 from groq_story import load_story_file
 from render_engine import _missing_ranges, render_frames
+from comfyui_refs import build_workflow
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -32,6 +33,12 @@ class Test3DPipeline(unittest.TestCase):
             self.assertEqual(out, work / "frames")
             progress = json.loads((work / "render_progress.json").read_text(encoding="utf-8"))
             self.assertTrue(progress["complete"])
+
+    def test_comfyui_workflow_shape(self):
+        wf = build_workflow("a boy in a red hoodie", "model.safetensors")
+        self.assertEqual(wf["4"]["inputs"]["ckpt_name"], "model.safetensors")
+        self.assertIn("A-pose", wf["6"]["inputs"]["text"])
+        self.assertEqual(wf["9"]["class_type"], "SaveImage")
 
     def test_unknown_character_rejected(self):
         bad = json.loads(json.dumps(self.story))

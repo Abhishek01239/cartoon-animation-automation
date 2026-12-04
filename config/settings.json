@@ -56,5 +56,11 @@
       "animation",
       "animated story"
     ]
+  },
+  "comfyui": {
+    "enabled": false,
+    "server_url_env": "COMFYUI_URL",
+    "checkpoint_env": "COMFYUI_CHECKPOINT",
+    "note": "Optional reference-image generation only; output stays REFERENCE_GENERATED until 3D conversion, rigging and QC pass. Needs a GPU-backed ComfyUI server for practical speed."
   }
 }
