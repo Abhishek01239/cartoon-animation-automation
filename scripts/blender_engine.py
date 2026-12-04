@@ -289,6 +289,29 @@ def build_character(cid: str, spec: dict):
     arm.scale = (scale, scale, scale)
     return {"arm": arm, "face": face, "hands": hands, "head_mesh": head_mesh}
 
+def _nature_detail_v2():
+    """Extra ground life for v2 plans: grass tufts, stones, leaf clusters, distant trees."""
+    if not character_animation.MOTION_V2:
+        return
+    tuft = mat("tuft", (0.16, 0.55, 0.20), 0.85)
+    stone = mat("stone", (0.62, 0.64, 0.68), 0.8)
+    leaf = mat("leaf_light", (0.28, 0.68, 0.28), 0.8)
+    patch = mat("grass_patch", (0.24, 0.66, 0.27), 0.9)
+    for i in range(40):
+        x = -8 + (i * 0.43) % 16; y = -2.2 + (i * 0.61) % 5.5
+        cone(f"Tuft{i}", (x, y, 0.09), 0.09, 0.01, 0.18, tuft, verts=6)
+    for i in range(10):
+        x = -7 + (i * 1.37) % 14; y = -1.8 + (i * 0.71) % 4.5
+        sphere(f"Stone{i}", (x, y, 0.05), (0.16, 0.12, 0.07), stone)
+    for i in range(8):
+        x = -7.5 + i * 2.1; y = 6.8 + (i % 3) * 0.7
+        cyl(f"FarTrunk{i}", (x, y, 0.8), 0.13, 1.6, mat("trunk", (0.36, 0.20, 0.10), 0.75))
+        sphere(f"FarTree{i}", (x, y, 2.2), (1.0, 0.9, 1.1), leaf)
+        sphere(f"FarTreeTop{i}", (x + 0.4, y, 2.9), (0.6, 0.55, 0.65), tuft)
+    for i in range(6):
+        x = -6 + (i * 2.3) % 12; y = -1.5 + (i * 0.9) % 4.0
+        cyl(f"Patch{i}", (x, y, 0.012), 0.7, 0.02, patch, verts=12)
+
 def build_park_scenery():
     green = mat("grass", (0.20, 0.62, 0.25), 0.8)
     dgreen = mat("tree_green", (0.09, 0.44, 0.17), 0.75)
@@ -333,6 +356,7 @@ def build_park_scenery():
         if abs(fy - 0.45) < 0.9: fy += 1.6
         sphere(f"Flower{i}", (fx, fy, 0.09), (0.07, 0.07, 0.07), flower_mats[i % 3])
     clouds = build_clouds(white)
+    _nature_detail_v2()
     return clouds
 
 def build_clouds(white):
