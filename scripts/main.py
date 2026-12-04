@@ -28,7 +28,7 @@ from sound_engine import prepare_audio
 from video_editor import combine
 from youtube_publisher import publish_video
 
-VOICE_PROFILE_BY_CHARACTER = {"milo": "boy", "mia": "girl"}
+VOICE_PROFILE_BY_CHARACTER = {"milo": "boy", "mia": "girl", "arjun": "boy", "sara": "girl", "grandpa": "elder", "grandma": "girl", "chotu": "boy", "villain": "villain"}
 
 def log(stage: str, message: str) -> None:
     print(f"[{stage}] {message}", flush=True)

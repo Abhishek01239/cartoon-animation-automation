@@ -44,11 +44,12 @@ def _messages(genre: str, duration_seconds: int, catalog: dict, avoid_titles: li
         "Schema: {title, genre, duration_seconds, characters:[{id,name,personality}], "
         "scenes:[{id, environment, props:[], shots:[{id,type,start,end,actions:[{character,action,from,to,object}]}], "
         "dialogue:[{speaker,text,emotion,start}]}]}. "
-        "Characters: only ids 'milo' (cheerful boy) and 'mia' (smart girl). Environment: only 'sunny_park'. "
+        "Characters (use 2-4): milo (cheerful boy), mia (smart girl), arjun (teen boy), sara (kind young woman), grandpa (wise elder), grandma (sweet elder), chotu (small kid), villain (sneaky villain), dog (loyal dog, actions walk/idle/look only, never speaks). "
+        "Environments: sunny_park, schoolyard, beach, kitchen, living_room, forest. "
         "Shot types: wide_establishing, tracking_side, medium_two_shot, closeup_reaction, over_shoulder, wide_finale, low_angle, object_closeup, reaction. "
-        "Actions: walk (with from/to [x,y], x between -6 and 3, y between -1 and 1.5), idle, talk, point, pick_up (object golden_key), unlock (object treasure_chest), wave, look. "
+        "Actions: walk (with from/to [x,y], x between -6 and 3, y between -1 and 1.5), idle, talk, point, pick_up (object one of golden_key, gift, ball, trophy), unlock (object treasure_chest), wave, look. "
         "Shots must be contiguous and cover 0 to duration_seconds. First dialogue line starts within 6 seconds (strong hook). "
-        "Include one pick_up and one unlock for a satisfying payoff. Dialogue must be natural and advance the story; emotions: happy, surprised, curious, excited, sad, angry, neutral."
+        "Include one pick_up for a satisfying payoff (unlock only when the story uses the treasure chest). Dialogue must be natural and advance the story; emotions: happy, surprised, curious, excited, sad, angry, neutral."
     )
     user = (f"Genre: {genre}. Duration: {duration_seconds} seconds. Available 3D assets: {catalog_summary(catalog)}. "
             f"Avoid these titles: {avoid_titles}. {rl_guidance or ''} {correction}").strip()

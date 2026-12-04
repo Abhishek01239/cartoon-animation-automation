@@ -32,7 +32,15 @@ class Test3DPipeline(unittest.TestCase):
         catalog = scan_library()
         self.assertEqual(catalog["errors"], [])
         self.assertIn("milo", catalog["characters"])
+        self.assertIn("grandpa", catalog["characters"])
+        self.assertIn("dog", catalog["characters"])
         self.assertIn("sunny_park", catalog["environments"])
+        self.assertIn("schoolyard", catalog["environments"])
+
+    def test_catalog_story_valid(self):
+        story = load_story_file(ROOT / "config" / "catalog_story.json")
+        plan = build_render_plan(story, settings={"video": {"fps": 30}})
+        self.assertEqual(plan["story"]["scenes"][0]["environment"], "schoolyard")
 
     def test_no_2d_renderer_modules(self):
         self.assertFalse((ROOT / "scripts" / "sprite_extractor.py").exists())

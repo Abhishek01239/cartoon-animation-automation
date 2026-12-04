@@ -23,8 +23,25 @@ CHARACTERS = {
              "top": (0.92, 0.12, 0.14), "bottom": (0.10, 0.28, 0.85), "shoes": (0.95, 0.95, 0.95), "girl": False},
     "mia": {"name": "Mia", "height": 1.78, "skin": (1.0, 0.78, 0.60), "hair": (0.10, 0.06, 0.04),
             "top": (1.0, 0.35, 0.55), "bottom": (0.15, 0.35, 0.90), "shoes": (1.0, 0.45, 0.65), "girl": True},
+    "arjun": {"name": "Arjun", "height": 1.95, "skin": (0.98, 0.72, 0.52), "hair": (0.08, 0.05, 0.04),
+              "top": (0.12, 0.12, 0.16), "bottom": (0.12, 0.25, 0.70), "shoes": (0.10, 0.10, 0.12), "girl": False},
+    "sara": {"name": "Sara", "height": 1.88, "skin": (1.0, 0.78, 0.60), "hair": (0.35, 0.18, 0.08),
+             "top": (0.98, 0.75, 0.10), "bottom": (0.15, 0.35, 0.90), "shoes": (0.95, 0.95, 0.95), "girl": True, "long_hair": True},
+    "grandpa": {"name": "Grandpa", "height": 1.80, "skin": (1.0, 0.76, 0.58), "hair": (0.85, 0.85, 0.88),
+                "top": (0.30, 0.42, 0.25), "bottom": (0.45, 0.32, 0.18), "shoes": (0.25, 0.15, 0.08), "girl": False,
+                "glasses": True, "mustache": True},
+    "grandma": {"name": "Grandma", "height": 1.70, "skin": (1.0, 0.78, 0.62), "hair": (0.80, 0.80, 0.85),
+                "top": (0.55, 0.30, 0.75), "bottom": (0.55, 0.30, 0.75), "shoes": (0.20, 0.12, 0.25), "girl": True,
+                "glasses": True},
+    "chotu": {"name": "Chotu", "height": 1.45, "skin": (0.98, 0.72, 0.52), "hair": (0.10, 0.06, 0.04),
+              "top": (0.15, 0.75, 0.25), "bottom": (0.10, 0.45, 0.30), "shoes": (0.95, 0.95, 0.95), "girl": False},
+    "villain": {"name": "Villain", "height": 2.0, "skin": (0.95, 0.70, 0.55), "hair": (0.05, 0.05, 0.08),
+                "top": (0.10, 0.08, 0.20), "bottom": (0.08, 0.08, 0.15), "shoes": (0.05, 0.05, 0.08), "girl": False,
+                "coat": True},
 }
-START_POSITIONS = {"milo": (-6.0, 0.0), "mia": (-6.8, 0.9)}
+START_POSITIONS = {"milo": (-6.0, 0.0), "mia": (-6.8, 0.9), "arjun": (-6.2, -0.6), "sara": (-6.6, 0.5),
+                   "grandpa": (-6.4, 0.9), "grandma": (-6.9, 0.2), "chotu": (-5.8, 1.2),
+                   "villain": (-6.5, -0.9), "dog": (-7.4, 1.7)}
 KEY_POS = (0.5, 0.2)
 
 FPS = 30
@@ -165,6 +182,21 @@ def build_character(cid: str, spec: dict):
         obj_parent(brow, head_mesh); face[f"brow{side}"] = brow; face[f"brow{side}_base"] = tuple(brow.location)
     nose = sphere(cid + "_nose", (0.27, 0, 1.50), (0.035, 0.03, 0.035), skin)
     obj_parent(nose, head_mesh)
+    if spec.get("glasses"):
+        for side, sy in (("L", 0.10), ("R", -0.10)):
+            lens = torus(cid + "_lens" + side, (0.27, sy, 1.58), 0.085, 0.012, black, rot=(0, math.radians(90), 0))
+            obj_parent(lens, head_mesh)
+        bridge = box(cid + "_bridge", (0.27, 0, 1.60), (0.012, 0.05, 0.012), black, bevel=0)
+        obj_parent(bridge, head_mesh)
+    if spec.get("mustache"):
+        mo = sphere(cid + "_mustache", (0.26, 0, 1.46), (0.03, 0.09, 0.025), hair)
+        obj_parent(mo, head_mesh)
+    if spec.get("long_hair"):
+        lh = sphere(cid + "_longhair", (-0.20, 0, 1.25), (0.14, 0.24, 0.45), hair)
+        bone_parent(lh, arm, "head")
+    if spec.get("coat"):
+        coat = cone(cid + "_coat", (0, 0, 0.85), 0.34, 0.24, 0.75, top)
+        bone_parent(coat, arm, "hips")
     mouth = sphere(cid + "_mouth", (0.245, 0, 1.42), (0.025, 0.07, 0.03), black)
     obj_parent(mouth, head_mesh); face["mouth"] = mouth; face["mouth_scale"] = tuple(mouth.scale)
 
@@ -188,7 +220,7 @@ def build_character(cid: str, spec: dict):
     arm.scale = (scale, scale, scale)
     return {"arm": arm, "face": face, "hands": hands, "head_mesh": head_mesh}
 
-def build_environment():
+def build_park_scenery():
     green = mat("grass", (0.20, 0.62, 0.25), 0.8)
     dgreen = mat("tree_green", (0.09, 0.44, 0.17), 0.75)
     brown = mat("trunk", (0.36, 0.20, 0.10), 0.75)
@@ -231,6 +263,10 @@ def build_environment():
         fx = -7 + (i * 0.57) % 14; fy = -1.6 + (i * 0.83) % 3.2
         if abs(fy - 0.45) < 0.9: fy += 1.6
         sphere(f"Flower{i}", (fx, fy, 0.09), (0.07, 0.07, 0.07), flower_mats[i % 3])
+    clouds = build_clouds(white)
+    return clouds
+
+def build_clouds(white):
     clouds = []
     for i, (cx, cy, cz) in enumerate([(-4, 7, 6.5), (2, 8, 7.2), (6, 6.5, 6.0)]):
         c = empty(f"Cloud{i}", (cx, cy, cz))
@@ -238,11 +274,142 @@ def build_environment():
             s = sphere(f"Cloud{i}_{j}", (cx + off[0], cy + off[1], cz + off[2]), (0.8, 0.5, 0.35), white)
             obj_parent(s, c)
         clouds.append(c)
-    # golden key on the path
-    key = empty("KeyGround", (0.5, 0.2, 0.07))
-    ring = torus("KeyRing", (0.5, 0.2, 0.07), 0.09, 0.022, gold); obj_parent(ring, key)
-    shaft = cyl("KeyShaft", (0.68, 0.2, 0.07), 0.022, 0.24, gold, rot=(0, math.radians(90), 0)); obj_parent(shaft, key)
-    tooth = box("KeyTooth", (0.76, 0.24, 0.07), (0.03, 0.05, 0.02), gold, bevel=0); obj_parent(tooth, key)
+    return clouds
+
+def build_schoolyard_scenery():
+    green = mat("grass", (0.20, 0.62, 0.25), 0.8)
+    dgreen = mat("tree_green", (0.09, 0.44, 0.17), 0.75)
+    brown = mat("trunk", (0.36, 0.20, 0.10), 0.75)
+    sand = mat("path", (0.92, 0.82, 0.60), 0.85)
+    cream = mat("school", (0.98, 0.85, 0.60), 0.65)
+    red = mat("roof", (0.85, 0.25, 0.20), 0.6)
+    white = mat("cloud", (0.98, 0.98, 1.0), 0.9)
+    bpy.ops.mesh.primitive_plane_add(size=44, location=(0, 4, 0))
+    ground = bpy.context.active_object; ground.name = "Ground"; finish(ground, green, smooth=False)
+    box("Path", (0, 0.45, 0.015), (9.0, 0.85, 0.015), sand, bevel=0)
+    box("School", (0, 7.0, 1.6), (3.2, 1.0, 1.6), cream)
+    cone("SchoolRoof", (0, 7.0, 3.7), 3.4, 0.1, 1.0, red, rot=(0, 0, math.radians(45)), verts=4)
+    cyl("Clock", (0, 5.95, 2.6), 0.35, 0.08, white, rot=(math.radians(90), 0, 0))
+    box("SchoolDoor", (0, 5.95, 0.6), (0.45, 0.05, 0.6), brown, bevel=0)
+    for i, wx in enumerate((-2.0, -1.0, 1.0, 2.0)):
+        box(f"SchoolWin{i}", (wx, 5.95, 1.6), (0.32, 0.05, 0.4), mat(f"win{i}", (0.55, 0.80, 1.0), 0.3), bevel=0)
+    cyl("FlagPole", (0, 7.0, 4.6), 0.03, 1.4, white)
+    box("Flag", (0.28, 7.0, 5.05), (0.28, 0.02, 0.16), red, bevel=0)
+    for i, (tx, ty, sc) in enumerate([(-4.5, 3.0, 1.0), (4.5, 3.2, 1.1), (-6.5, 1.0, 0.9), (6.5, 1.2, 1.0)]):
+        cyl(f"Trunk{i}", (tx, ty, 0.7 * sc), 0.14 * sc, 1.4 * sc, brown)
+        sphere(f"Tree{i}", (tx, ty, 1.9 * sc), (0.9 * sc, 0.9 * sc, 1.0 * sc), dgreen)
+    for i in range(9):
+        box(f"Fence{i}", (-6.4 + i * 1.6, 4.4, 0.35), (0.07, 0.05, 0.35), white, bevel=0)
+    box("BenchSeat", (-3.4, 2.0, 0.45), (0.8, 0.25, 0.06), brown)
+    box("BenchBack", (-3.4, 2.22, 0.75), (0.8, 0.05, 0.25), brown)
+    return build_clouds(white)
+
+def build_beach_scenery():
+    sand = mat("sand", (0.95, 0.85, 0.60), 0.9)
+    water = mat("water", (0.15, 0.55, 0.90), 0.25)
+    brown = mat("trunk", (0.36, 0.20, 0.10), 0.75)
+    dgreen = mat("palm", (0.10, 0.55, 0.25), 0.75)
+    white = mat("cloud", (0.98, 0.98, 1.0), 0.9)
+    bpy.ops.mesh.primitive_plane_add(size=44, location=(0, 4, 0))
+    ground = bpy.context.active_object; ground.name = "Ground"; finish(ground, sand, smooth=False)
+    box("Sea", (0, 9.5, 0.06), (16, 4.5, 0.06), water, bevel=0)
+    box("Foam", (0, 5.2, 0.03), (16, 0.25, 0.03), white, bevel=0)
+    for i, (tx, ty) in enumerate([(-4.5, 2.5), (4.8, 2.8), (-6.8, 0.5), (6.8, 0.8)]):
+        cyl(f"PalmTrunk{i}", (tx, ty, 1.4), 0.11, 2.8, brown, rot=(0, 0.18, 0))
+        for j in range(5):
+            cone(f"PalmLeaf{i}_{j}", (tx + 0.5 * math.cos(j * 1.26), ty + 0.5 * math.sin(j * 1.26), 2.95),
+                 0.28, 0.02, 1.1, dgreen, rot=(math.radians(70), 0, j * 1.26))
+    sphere("BeachBallDecor", (-2.6, -1.2, 0.22), (0.22, 0.22, 0.22), mat("bball", (0.95, 0.30, 0.30), 0.4))
+    return build_clouds(white)
+
+def build_kitchen_scenery():
+    floor = mat("floor", (0.75, 0.60, 0.40), 0.8)
+    wall = mat("wall", (0.95, 0.88, 0.75), 0.85)
+    wood = mat("wood", (0.55, 0.35, 0.18), 0.65)
+    white = mat("appliance", (0.95, 0.95, 0.97), 0.4)
+    bpy.ops.mesh.primitive_plane_add(size=30, location=(0, 2, 0))
+    ground = bpy.context.active_object; ground.name = "Ground"; finish(ground, floor, smooth=False)
+    box("BackWall", (0, 4.2, 2.2), (9, 0.15, 2.2), wall, bevel=0)
+    box("Counter", (-1.5, 3.4, 0.5), (3.2, 0.55, 0.5), wood)
+    box("Fridge", (3.4, 3.5, 0.95), (0.55, 0.5, 0.95), white)
+    box("Window", (0.8, 4.05, 2.2), (0.9, 0.06, 0.7), mat("win", (0.60, 0.85, 1.0), 0.3), bevel=0)
+    box("Table", (2.6, 1.6, 0.42), (0.85, 0.5, 0.05), wood)
+    for i, (cx, cy) in enumerate([(1.9, 1.1), (3.3, 1.1), (1.9, 2.1), (3.3, 2.1)]):
+        box(f"Chair{i}", (cx, cy, 0.25), (0.2, 0.2, 0.25), mat(f"chair{i}", (0.20, 0.45, 0.85), 0.6))
+    return []
+
+def build_living_room_scenery():
+    floor = mat("floor", (0.70, 0.55, 0.38), 0.8)
+    wall = mat("wall", (0.90, 0.85, 0.95), 0.85)
+    blue = mat("sofa", (0.20, 0.45, 0.90), 0.6)
+    wood = mat("wood", (0.55, 0.35, 0.18), 0.65)
+    bpy.ops.mesh.primitive_plane_add(size=30, location=(0, 2, 0))
+    ground = bpy.context.active_object; ground.name = "Ground"; finish(ground, floor, smooth=False)
+    box("BackWall", (0, 4.2, 2.2), (9, 0.15, 2.2), wall, bevel=0)
+    box("SofaBase", (0, 3.2, 0.4), (1.5, 0.45, 0.3), blue)
+    box("SofaBack", (0, 3.55, 0.85), (1.5, 0.15, 0.5), blue)
+    box("TVStand", (3.2, 3.6, 0.3), (0.9, 0.3, 0.3), wood)
+    box("TV", (3.2, 3.6, 1.05), (0.85, 0.06, 0.5), mat("tv", (0.05, 0.05, 0.08), 0.3), bevel=0)
+    box("Bookshelf", (-3.4, 3.8, 1.0), (0.6, 0.25, 1.0), wood)
+    cyl("LampPost", (-2.2, 3.4, 0.8), 0.04, 1.6, mat("lampm", (0.4, 0.4, 0.45), 0.5))
+    sphere("LampShade", (-2.2, 3.4, 1.7), (0.22, 0.22, 0.18), mat("shade", (1.0, 0.9, 0.6), 0.4, emit=(1.0, 0.85, 0.5), emit_strength=0.8))
+    return []
+
+def build_forest_scenery():
+    green = mat("grass", (0.16, 0.50, 0.22), 0.85)
+    pine = mat("pine", (0.08, 0.38, 0.16), 0.8)
+    brown = mat("trunk", (0.36, 0.20, 0.10), 0.75)
+    sand = mat("path", (0.85, 0.72, 0.50), 0.85)
+    white = mat("cloud", (0.98, 0.98, 1.0), 0.9)
+    bpy.ops.mesh.primitive_plane_add(size=44, location=(0, 4, 0))
+    ground = bpy.context.active_object; ground.name = "Ground"; finish(ground, green, smooth=False)
+    box("Path", (0, 0.45, 0.015), (9.0, 0.85, 0.015), sand, bevel=0)
+    box("Cabin", (-4.5, 5.5, 1.0), (1.5, 0.9, 1.0), brown)
+    cone("CabinRoof", (-4.5, 5.5, 2.4), 1.9, 0.1, 1.0, mat("roof", (0.45, 0.20, 0.12), 0.65), rot=(0, 0, math.radians(45)), verts=4)
+    for i, (tx, ty, sc) in enumerate([(3.5, 3.5, 1.2), (5.5, 2.0, 1.0), (-2.0, 4.0, 1.1), (0.5, 5.0, 1.3), (-6.5, 1.5, 0.9), (6.8, 0.8, 1.1)]):
+        cyl(f"PineTrunk{i}", (tx, ty, 0.5 * sc), 0.10 * sc, 1.0 * sc, brown)
+        cone(f"Pine{i}", (tx, ty, 1.8 * sc), 0.85 * sc, 0.05, 2.2 * sc, pine)
+    return build_clouds(white)
+
+ENVIRONMENT_BUILDERS = {
+    "sunny_park": build_park_scenery,
+    "schoolyard": build_schoolyard_scenery,
+    "beach": build_beach_scenery,
+    "kitchen": build_kitchen_scenery,
+    "living_room": build_living_room_scenery,
+    "forest": build_forest_scenery,
+}
+
+def build_prop(prop_name, gold):
+    """Ground prop at KEY_POS plus a small hand version; returns (group, hand_group)."""
+    group = empty("PropGround", (KEY_POS[0], KEY_POS[1], 0.1))
+    hand = empty("PropHand", (0, 0, 0))
+    if prop_name == "gift":
+        red = mat("gift", (0.92, 0.15, 0.35), 0.45)
+        b = box("GiftBox", (KEY_POS[0], KEY_POS[1], 0.16), (0.16, 0.16, 0.14), red); obj_parent(b, group)
+        r1 = box("GiftRibbon1", (KEY_POS[0], KEY_POS[1], 0.30), (0.17, 0.04, 0.02), gold, bevel=0); obj_parent(r1, group)
+        r2 = box("GiftRibbon2", (KEY_POS[0], KEY_POS[1], 0.30), (0.04, 0.17, 0.02), gold, bevel=0); obj_parent(r2, group)
+        hb = box("GiftBoxH", (0.05, -0.40, 0.60), (0.11, 0.11, 0.10), red); obj_parent(hb, hand)
+    elif prop_name == "ball":
+        bm = mat("ball", (0.95, 0.95, 0.95), 0.35)
+        b = sphere("Ball", (KEY_POS[0], KEY_POS[1], 0.17), (0.17, 0.17, 0.17), bm); obj_parent(b, group)
+        hb = sphere("BallH", (0.05, -0.40, 0.62), (0.11, 0.11, 0.11), bm); obj_parent(hb, hand)
+    elif prop_name == "trophy":
+        base = cyl("TrophyBase", (KEY_POS[0], KEY_POS[1], 0.05), 0.10, 0.08, gold); obj_parent(base, group)
+        cup = cone("TrophyCup", (KEY_POS[0], KEY_POS[1], 0.24), 0.05, 0.13, 0.22, gold); obj_parent(cup, group)
+        hc = cone("TrophyCupH", (0.05, -0.40, 0.66), 0.03, 0.08, 0.15, gold); obj_parent(hc, hand)
+    else:  # golden_key
+        ring = torus("KeyRing", (KEY_POS[0], KEY_POS[1], 0.07), 0.09, 0.022, gold); obj_parent(ring, group)
+        shaft = cyl("KeyShaft", (KEY_POS[0] + 0.18, KEY_POS[1], 0.07), 0.022, 0.24, gold, rot=(0, math.radians(90), 0)); obj_parent(shaft, group)
+        tooth = box("KeyTooth", (KEY_POS[0] + 0.26, KEY_POS[1] + 0.04, 0.07), (0.03, 0.05, 0.02), gold, bevel=0); obj_parent(tooth, group)
+        hr = torus("KeyRingH", (0.1, -0.40, 0.62), 0.09, 0.022, gold); obj_parent(hr, hand)
+        hs = cyl("KeyShaftH", (0.28, -0.40, 0.62), 0.022, 0.24, gold, rot=(0, math.radians(90), 0)); obj_parent(hs, hand)
+    return group, hand
+
+def build_props(prop_name, with_chest):
+    gold = mat("gold", (1.0, 0.75, 0.15), 0.25, metal=0.4, emit=(1.0, 0.65, 0.1), emit_strength=0.5)
+    darkwood = mat("chest", (0.42, 0.24, 0.10), 0.65)
+    key, prop_hand = build_prop(prop_name, gold)
     sparkle = sphere("KeySparkle", (0.55, 0.2, 0.35), (0.05, 0.05, 0.05), mat("sparkle", (1, 0.9, 0.3), 0.2, emit=(1, 0.85, 0.2), emit_strength=2.5))
     # treasure chest
     chest = empty("Chest", (3.1, 0.5, 0))
@@ -271,8 +438,61 @@ def build_environment():
             obj_parent(w, b); wings.append(w)
         b.scale = (0.001, 0.001, 0.001)
         butterflies.append((b, wings))
-    return {"key": key, "sparkle": sparkle, "lid_pivot": lid_pivot, "coins": coins, "stars": stars,
-            "butterflies": butterflies, "clouds": clouds, "gold": gold}
+    if not with_chest:
+        for o in [chest, *chest.children_recursive, lid_pivot, *lid_pivot.children_recursive]:
+            o.hide_render = True; o.hide_viewport = True
+    return {"key": key, "prop_hand": prop_hand, "sparkle": sparkle, "lid_pivot": lid_pivot, "coins": coins,
+            "stars": stars, "butterflies": butterflies, "gold": gold}
+
+
+def build_dog():
+    """Catalog dog: quadruped with swinging legs, wagging tail and bobbing head."""
+    fur = mat("dog_fur", (0.85, 0.60, 0.32), 0.6)
+    cream = mat("dog_cream", (0.98, 0.92, 0.82), 0.6)
+    dark = mat("dog_dark", (0.08, 0.06, 0.05), 0.4)
+    red = mat("dog_collar", (0.85, 0.12, 0.15), 0.4)
+    root = empty("Dog", (0, 0, 0))
+    body = sphere("DogBody", (0, 0, 0.42), (0.34, 0.20, 0.20), fur); obj_parent(body, root)
+    chest = sphere("DogChest", (0.22, 0, 0.40), (0.18, 0.18, 0.19), cream); obj_parent(chest, root)
+    head_pivot = empty("DogHeadPivot", (0.34, 0, 0.55)); obj_parent(head_pivot, root)
+    head = sphere("DogHead", (0.40, 0, 0.60), (0.16, 0.15, 0.15), fur); obj_parent(head, head_pivot)
+    snout = sphere("DogSnout", (0.54, 0, 0.54), (0.10, 0.09, 0.08), cream); obj_parent(snout, head_pivot)
+    nose = sphere("DogNose", (0.63, 0, 0.58), (0.035, 0.035, 0.03), dark); obj_parent(nose, head_pivot)
+    for side, sy in (("L", 0.08), ("R", -0.08)):
+        eye = sphere("DogEye" + side, (0.50, sy, 0.66), (0.025, 0.03, 0.035), dark); obj_parent(eye, head_pivot)
+        ear = cone("DogEar" + side, (0.34, sy * 1.6, 0.66), 0.07, 0.01, 0.20, fur, rot=(0, 0.5, 0)); obj_parent(ear, head_pivot)
+    collar = torus("DogCollar", (0.30, 0, 0.52), 0.14, 0.025, red, rot=(0, math.radians(90), 0)); obj_parent(collar, root)
+    tail_pivot = empty("DogTailPivot", (-0.32, 0, 0.52)); obj_parent(tail_pivot, root)
+    tail = cyl("DogTail", (-0.44, 0, 0.62), 0.035, 0.28, fur, rot=(0, math.radians(-50), 0)); obj_parent(tail, tail_pivot)
+    legs = []
+    for i, (lx, ly) in enumerate([(0.22, 0.12), (0.22, -0.12), (-0.22, 0.12), (-0.22, -0.12)]):
+        pivot = empty(f"DogLegPivot{i}", (lx, ly, 0.34)); obj_parent(pivot, root)
+        leg = cyl(f"DogLeg{i}", (lx, ly, 0.17), 0.045, 0.34, fur); obj_parent(leg, pivot)
+        paw = sphere(f"DogPaw{i}", (lx + 0.03, ly, 0.03), (0.06, 0.05, 0.03), cream); obj_parent(paw, pivot)
+        legs.append(pivot)
+    return {"root": root, "legs": legs, "tail": tail_pivot, "head": head_pivot}
+
+def dog_walk(dog, waypoints, start_s, end_s):
+    distance = move_along(dog["root"], waypoints, start_s, end_s, bob=False)
+    steps = max(2, int((end_s - start_s) * 10))
+    for i in range(steps + 1):
+        t = start_s + (end_s - start_s) * i / steps
+        phase = 2 * math.pi * (distance * i / steps) / 0.8
+        for j, leg in enumerate(dog["legs"]):
+            swing = 0.5 * math.sin(phase + (0 if j in (0, 3) else math.pi))
+            key_obj(leg, t, rot=(0, swing, 0))
+        key_obj(dog["tail"], t, rot=(0, 0, 0.4 * math.sin(2 * math.pi * t / 0.5)))
+        key_obj(dog["head"], t, rot=(0, 0.06 * math.sin(phase), 0))
+    return distance
+
+def dog_idle(dog, start_s, end_s):
+    steps = max(2, int((end_s - start_s) * 8))
+    for i in range(steps + 1):
+        t = start_s + (end_s - start_s) * i / steps
+        key_obj(dog["tail"], t, rot=(0, 0, 0.45 * math.sin(2 * math.pi * t / 0.45)))
+        key_obj(dog["head"], t, rot=(0, 0.04 * math.sin(2 * math.pi * t / 1.6), 0.05 * math.sin(2 * math.pi * t / 2.2)))
+        for leg in dog["legs"]:
+            key_obj(leg, t, rot=(0, 0, 0))
 
 def set_visibility(obj, visible: bool, seconds: float):
     for o in [obj, *obj.children_recursive]:
@@ -318,9 +538,20 @@ def main():
     world.node_tree.nodes["Background"].inputs[1].default_value = 0.55
     scene.view_settings.view_transform = "Standard"
 
-    chars = {cid: build_character(cid, CHARACTERS[cid]) for cid in ("milo", "mia")}
-    env = build_environment()
-    milo, mia = chars["milo"], chars["mia"]
+    story_char_ids = [c["id"] for c in story.get("characters", [])]
+    chars = {cid: build_character(cid, CHARACTERS[cid]) for cid in story_char_ids if cid in CHARACTERS}
+    dog = build_dog() if "dog" in story_char_ids else None
+    env_name = story["scenes"][0].get("environment", "sunny_park")
+    clouds = ENVIRONMENT_BUILDERS.get(env_name, build_park_scenery)()
+    prop_name = "golden_key"; with_chest = False; picker = "milo"
+    for shot in shots:
+        for action in shot.get("actions", []):
+            if action.get("action") == "pick_up":
+                prop_name = action.get("object") or "golden_key"; picker = action["character"]
+            if action.get("action") == "unlock":
+                with_chest = True
+    env = build_props(prop_name, with_chest)
+    env["clouds"] = clouds
 
     sun_data = bpy.data.lights.new("Sun", "SUN"); sun_data.energy = 2.6; sun_data.angle = 0.35
     sun = bpy.data.objects.new("Sun", sun_data); sun.rotation_euler = (math.radians(48), 0, math.radians(-35))
@@ -347,6 +578,8 @@ def main():
     positions = dict(START_POSITIONS)
     for cid, ch in chars.items():
         key_obj(ch["arm"], 0, loc=(positions[cid][0], positions[cid][1], 0), rot=(0, 0, 0))
+    if dog is not None:
+        key_obj(dog["root"], 0, loc=(positions["dog"][0], positions["dog"][1], 0), rot=(0, 0, 0))
     grab_time = None
     open_time = None
     sparkle_from = None
@@ -355,7 +588,21 @@ def main():
         s0 = float(shot["start"]); s1 = float(shot["end"])
         acted = set()
         for action in shot.get("actions", []):
-            cid = action["character"]; ch = chars[cid]; kind = action["action"]
+            cid = action["character"]; kind = action["action"]
+            if cid == "dog" and dog is not None:
+                acted.add(cid)
+                if kind == "walk":
+                    frm = tuple(action.get("from") or positions[cid])
+                    to = tuple(action.get("to") or positions[cid])
+                    dog_walk(dog, [frm, to], s0, s1)
+                    facing = math.atan2(to[1] - frm[1], to[0] - frm[0])
+                    key_obj(dog["root"], s0, rot=(0, 0, facing)); key_obj(dog["root"], s1, rot=(0, 0, facing))
+                    positions[cid] = to
+                else:
+                    key_obj(dog["root"], s0, rot=(0, 0, -1.15)); key_obj(dog["root"], s1, rot=(0, 0, -1.15))
+                    dog_idle(dog, s0, s1)
+                continue
+            ch = chars[cid]
             acted.add(cid)
             if kind == "walk":
                 frm = tuple(action.get("from") or positions[cid])
@@ -397,12 +644,15 @@ def main():
                 idle(ch["arm"], s0, s1)
     for cid, ch in chars.items():
         key_obj(ch["arm"], duration, loc=(positions[cid][0], positions[cid][1], 0))
+    if dog is not None:
+        key_obj(dog["root"], duration, loc=(positions["dog"][0], positions["dog"][1], 0))
+        if "dog" not in acted:
+            pass
 
     # key pickup swap
-    hand_key = empty("KeyHand", (0, 0, 0))
-    ring = torus("KeyRingH", (0.1, -0.40, 0.62), 0.09, 0.022, env["gold"]); obj_parent(ring, hand_key)
-    shaft = cyl("KeyShaftH", (0.28, -0.40, 0.62), 0.022, 0.24, env["gold"], rot=(0, math.radians(90), 0)); obj_parent(shaft, hand_key)
-    obj_parent(hand_key, milo["hands"]["R"])
+    hand_key = env["prop_hand"]
+    if picker in chars:
+        obj_parent(hand_key, chars[picker]["hands"]["R"])
     if grab_time is not None:
         set_visibility(env["key"], True, 0); set_visibility(env["key"], True, grab_time); set_visibility(env["key"], False, grab_time + 0.05)
         set_visibility(hand_key, False, 0); set_visibility(hand_key, False, grab_time); set_visibility(hand_key, True, grab_time + 0.05)
@@ -419,7 +669,7 @@ def main():
     else:
         set_visibility(env["sparkle"], False, 0)
     # chest opens
-    if open_time is not None:
+    if open_time is not None and with_chest:
         key_obj(env["lid_pivot"], open_time - 0.3, rot=(0, 0, 0))
         key_obj(env["lid_pivot"], open_time + 0.5, rot=(math.radians(-105), 0, 0))
         key_obj(env["lid_pivot"], duration, rot=(math.radians(-105), 0, 0))
@@ -444,7 +694,7 @@ def main():
         key_obj(c, 0, loc=loc); key_obj(c, duration, loc=(loc[0] + 1.2 + i * 0.4, loc[1], loc[2]))
 
     # faces + lip sync
-    lines_by_speaker = {"milo": [], "mia": []}
+    lines_by_speaker = {cid: [] for cid in chars}
     for line in audio["timeline"]:
         lines_by_speaker[line["speaker"]].append(line)
     for cid, ch in chars.items():
@@ -458,8 +708,8 @@ def main():
         if not in_pickup:
             talk_gesture(ch["arm"], float(line["start"]), float(line["start"]) + float(line["duration"]))
     if open_time is not None:
-        set_expression(milo["face"], "happy", open_time + 0.3)
-        set_expression(mia["face"], "happy", open_time + 0.3)
+        for ch in chars.values():
+            set_expression(ch["face"], "happy", open_time + 0.3)
 
     bpy.context.view_layer.update()
     if args.test:

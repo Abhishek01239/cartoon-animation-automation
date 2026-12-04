@@ -1,14 +1,341 @@
 {
   "assets": [
-    {"id": "char_milo", "kind": "character", "character_id": "milo", "status": "READY_FOR_BLENDER", "source": "procedural rigged build (scripts/blender_renderer.py)", "file": null, "licence": "original"},
-    {"id": "char_mia", "kind": "character", "character_id": "mia", "status": "READY_FOR_BLENDER", "source": "procedural rigged build (scripts/blender_renderer.py)", "file": null, "licence": "original"},
-    {"id": "env_sunny_park", "kind": "environment", "status": "READY_FOR_BLENDER", "source": "procedural build", "file": null, "licence": "original"},
-    {"id": "prop_golden_key", "kind": "object", "status": "READY_FOR_BLENDER", "source": "procedural build", "file": null, "licence": "original"},
-    {"id": "prop_treasure_chest", "kind": "object", "status": "READY_FOR_BLENDER", "source": "procedural build", "file": null, "licence": "original"},
-    {"id": "ref_grandpa", "kind": "character_reference", "status": "PLANNED", "source": "Manus ID 3 queue", "file": null, "licence": "to be confirmed on generation"},
-    {"id": "ref_dog", "kind": "creature_reference", "status": "PLANNED", "source": "Manus ID 4 queue", "file": null, "licence": "to be confirmed on generation"},
-    {"id": "ref_kitchen", "kind": "environment_reference", "status": "PLANNED", "source": "Manus ID 5 queue", "file": null, "licence": "to be confirmed on generation"},
-    {"id": "ref_schoolyard", "kind": "environment_reference", "status": "PLANNED", "source": "Manus ID 6 queue", "file": null, "licence": "to be confirmed on generation"},
-    {"id": "ref_bicycle", "kind": "vehicle_reference", "status": "PLANNED", "source": "Manus ID 8 queue", "file": null, "licence": "to be confirmed on generation"}
+    {
+      "id": "char_milo",
+      "kind": "character",
+      "character_id": "milo",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural rigged build (scripts/blender_engine.py)",
+      "file": null,
+      "licence": "original"
+    },
+    {
+      "id": "char_mia",
+      "kind": "character",
+      "character_id": "mia",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural rigged build (scripts/blender_engine.py)",
+      "file": null,
+      "licence": "original"
+    },
+    {
+      "id": "env_sunny_park",
+      "kind": "environment",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural build",
+      "file": null,
+      "licence": "original"
+    },
+    {
+      "id": "prop_golden_key",
+      "kind": "object",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural build",
+      "file": null,
+      "licence": "original"
+    },
+    {
+      "id": "prop_treasure_chest",
+      "kind": "object",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural build",
+      "file": null,
+      "licence": "original"
+    },
+    {
+      "id": "char_arjun",
+      "kind": "character",
+      "character_id": "arjun",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural rigged build from catalog reference (catalog character row: teen boy, black hoodie)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; original procedural model"
+    },
+    {
+      "id": "char_sara",
+      "kind": "character",
+      "character_id": "sara",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural rigged build from catalog reference (catalog character row: young woman, yellow top)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; original procedural model"
+    },
+    {
+      "id": "char_grandpa",
+      "kind": "character",
+      "character_id": "grandpa",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural rigged build from catalog reference (catalog character row: elder with glasses and cane)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; original procedural model"
+    },
+    {
+      "id": "char_grandma",
+      "kind": "character",
+      "character_id": "grandma",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural rigged build from catalog reference (catalog character row: elder in purple)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; original procedural model"
+    },
+    {
+      "id": "char_chotu",
+      "kind": "character",
+      "character_id": "chotu",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural rigged build from catalog reference (catalog character row: small kid in green)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; original procedural model"
+    },
+    {
+      "id": "char_villain",
+      "kind": "character",
+      "character_id": "villain",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural rigged build from catalog reference (catalog character row: villain in dark coat)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; original procedural model"
+    },
+    {
+      "id": "creature_dog",
+      "kind": "creature",
+      "character_id": "dog",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural quadruped build from catalog reference (dog)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; original procedural model"
+    },
+    {
+      "id": "env_schoolyard",
+      "kind": "environment",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural build from catalog environment references",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; original procedural model"
+    },
+    {
+      "id": "env_beach",
+      "kind": "environment",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural build from catalog environment references",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; original procedural model"
+    },
+    {
+      "id": "env_kitchen",
+      "kind": "environment",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural build from catalog environment references",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; original procedural model"
+    },
+    {
+      "id": "env_living_room",
+      "kind": "environment",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural build from catalog environment references",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; original procedural model"
+    },
+    {
+      "id": "env_forest",
+      "kind": "environment",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural build from catalog environment references",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; original procedural model"
+    },
+    {
+      "id": "prop_gift",
+      "kind": "object",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural build from catalog props references",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; original procedural model"
+    },
+    {
+      "id": "prop_ball",
+      "kind": "object",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural build from catalog props references",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; original procedural model"
+    },
+    {
+      "id": "prop_trophy",
+      "kind": "object",
+      "status": "READY_FOR_BLENDER",
+      "source": "procedural build from catalog props references",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; original procedural model"
+    },
+    {
+      "id": "ref_cat",
+      "kind": "creature_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_rabbit",
+      "kind": "creature_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_lion",
+      "kind": "creature_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_elephant",
+      "kind": "creature_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_panda",
+      "kind": "creature_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_city",
+      "kind": "environment_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_mountains",
+      "kind": "environment_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_bedroom",
+      "kind": "environment_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_classroom",
+      "kind": "environment_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_office",
+      "kind": "environment_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_library",
+      "kind": "environment_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_school_bus",
+      "kind": "vehicle_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_car",
+      "kind": "vehicle_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_fire_truck",
+      "kind": "vehicle_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_police_car",
+      "kind": "vehicle_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_ambulance",
+      "kind": "vehicle_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_airplane",
+      "kind": "vehicle_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_rocket",
+      "kind": "vehicle_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_furniture_set",
+      "kind": "object_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_backpack",
+      "kind": "object_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "ref_cake",
+      "kind": "object_reference",
+      "status": "REFERENCE_GENERATED",
+      "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
+      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
+      "licence": "user-supplied reference; 3D conversion pending"
+    }
   ]
 }

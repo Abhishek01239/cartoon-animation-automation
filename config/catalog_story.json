@@ -1,0 +1,216 @@
+{
+  "title": "Grandpa's Lost Gift",
+  "genre": "comedy",
+  "duration_seconds": 24,
+  "characters": [
+    {
+      "id": "milo",
+      "name": "Milo",
+      "personality": "cheerful, curious boy in a red hoodie"
+    },
+    {
+      "id": "grandpa",
+      "name": "Grandpa",
+      "personality": "wise, kind elder with glasses"
+    },
+    {
+      "id": "dog",
+      "name": "Bruno",
+      "personality": "loyal, playful dog"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "schoolyard",
+      "environment": "schoolyard",
+      "props": [
+        "gift"
+      ],
+      "shots": [
+        {
+          "id": "s1_wide",
+          "type": "wide_establishing",
+          "start": 0,
+          "end": 4,
+          "actions": [
+            {
+              "character": "milo",
+              "action": "walk",
+              "from": [
+                -6,
+                0
+              ],
+              "to": [
+                -2.6,
+                0
+              ]
+            },
+            {
+              "character": "grandpa",
+              "action": "walk",
+              "from": [
+                -6.4,
+                0.9
+              ],
+              "to": [
+                -3.2,
+                0.9
+              ]
+            },
+            {
+              "character": "dog",
+              "action": "walk",
+              "from": [
+                -7.4,
+                1.7
+              ],
+              "to": [
+                -3.8,
+                1.6
+              ]
+            }
+          ]
+        },
+        {
+          "id": "s2_tracking",
+          "type": "tracking_side",
+          "start": 4,
+          "end": 8.5,
+          "actions": [
+            {
+              "character": "milo",
+              "action": "walk",
+              "from": [
+                -2.6,
+                0
+              ],
+              "to": [
+                -0.6,
+                0
+              ]
+            },
+            {
+              "character": "grandpa",
+              "action": "walk",
+              "from": [
+                -3.2,
+                0.9
+              ],
+              "to": [
+                -1.4,
+                0.9
+              ]
+            },
+            {
+              "character": "dog",
+              "action": "walk",
+              "from": [
+                -3.8,
+                1.6
+              ],
+              "to": [
+                -0.9,
+                1.5
+              ]
+            }
+          ]
+        },
+        {
+          "id": "s3_medium",
+          "type": "medium_two_shot",
+          "start": 8.5,
+          "end": 12,
+          "actions": [
+            {
+              "character": "grandpa",
+              "action": "point"
+            },
+            {
+              "character": "dog",
+              "action": "idle"
+            }
+          ]
+        },
+        {
+          "id": "s4_closeup",
+          "type": "closeup_reaction",
+          "start": 12,
+          "end": 16,
+          "actions": [
+            {
+              "character": "milo",
+              "action": "pick_up",
+              "object": "gift"
+            },
+            {
+              "character": "dog",
+              "action": "idle"
+            }
+          ]
+        },
+        {
+          "id": "s5_medium",
+          "type": "medium_two_shot",
+          "start": 16,
+          "end": 20,
+          "actions": [
+            {
+              "character": "grandpa",
+              "action": "talk"
+            },
+            {
+              "character": "dog",
+              "action": "idle"
+            }
+          ]
+        },
+        {
+          "id": "s6_wide_end",
+          "type": "wide_finale",
+          "start": 20,
+          "end": 24,
+          "actions": [
+            {
+              "character": "milo",
+              "action": "wave"
+            },
+            {
+              "character": "grandpa",
+              "action": "wave"
+            },
+            {
+              "character": "dog",
+              "action": "idle"
+            }
+          ]
+        }
+      ],
+      "dialogue": [
+        {
+          "speaker": "milo",
+          "text": "Grandpa, Bruno looks so happy today!",
+          "emotion": "happy",
+          "start": 4.6
+        },
+        {
+          "speaker": "grandpa",
+          "text": "Wait, Milo... look! Something red by the path!",
+          "emotion": "surprised",
+          "start": 9.0
+        },
+        {
+          "speaker": "milo",
+          "text": "It's your lost gift box, Grandpa!",
+          "emotion": "excited",
+          "start": 12.6
+        },
+        {
+          "speaker": "grandpa",
+          "text": "You found it! Bruno hid it again, that rascal!",
+          "emotion": "happy",
+          "start": 16.6
+        }
+      ]
+    }
+  ]
+}

@@ -15,10 +15,12 @@ GENRES = {"comedy", "adventure", "mystery", "horror", "fantasy", "emotional", "e
 SHOT_TYPES = {"wide_establishing", "tracking_side", "medium_two_shot", "closeup_reaction",
               "over_shoulder", "wide_finale", "low_angle", "object_closeup", "reaction"}
 ACTION_TYPES = {"walk", "idle", "talk", "point", "pick_up", "unlock", "wave", "look"}
-CHARACTER_IDS = {"milo", "mia"}
-ENVIRONMENTS = {"sunny_park"}
-START_POSITIONS = {"milo": (-6.0, 0.0), "mia": (-6.8, 0.9)}
+CHARACTER_IDS = {"milo", "mia", "arjun", "sara", "grandpa", "grandma", "chotu", "villain", "dog"}
+HUMAN_IDS = CHARACTER_IDS - {"dog"}
+ENVIRONMENTS = {"sunny_park", "schoolyard", "beach", "kitchen", "living_room", "forest"}
+START_POSITIONS = {"milo": (-6.0, 0.0), "mia": (-6.8, 0.9), "arjun": (-6.2, -0.6), "sara": (-6.6, 0.5), "grandpa": (-6.4, 0.9), "grandma": (-6.9, 0.2), "chotu": (-5.8, 1.2), "villain": (-6.5, -0.9), "dog": (-7.4, 1.7)}
 CHEST_POS = (3.1, 0.5)
+VOICE_PROFILES = {"milo": "boy", "mia": "girl", "arjun": "boy", "sara": "girl", "grandpa": "elder", "grandma": "girl", "chotu": "boy", "villain": "villain", "dog": "animal"}
 KEY_POS = (0.5, 0.2)
 
 class StoryValidationError(ValueError):
@@ -46,10 +48,11 @@ def validate_story(story: dict[str, Any]) -> dict[str, Any]:
             _require(float(shot["start"]) >= last_end - 0.01, "shots must not overlap")
             last_end = float(shot["end"])
             for action in shot.get("actions", []):
-                _require(action.get("character") in CHARACTER_IDS, "action character must be milo or mia")
+                _require(action.get("character") in CHARACTER_IDS, "action character must be a registered 3D character")
+                _require(action.get("character") != "dog" or action.get("action") in ("walk", "idle", "look"), "dog actions are walk/idle/look only")
                 _require(action.get("action") in ACTION_TYPES, f"unknown action {action.get('action')}")
         for line in scene.get("dialogue", []):
-            _require(line.get("speaker") in CHARACTER_IDS, "dialogue speaker must be milo or mia")
+            _require(line.get("speaker") in HUMAN_IDS, "dialogue speaker must be a human character")
             _require(bool(str(line.get("text", "")).strip()), "dialogue text required")
             _require(0 <= float(line["start"]) < duration, "dialogue start outside story duration")
     return story
@@ -87,7 +90,7 @@ def build_render_plan(story: dict, catalog: dict | None = None, settings: dict |
                 line["start"] = round(float(line["start"]) * scale, 2)
         story["duration_seconds"] = float(target_duration)
         duration = float(target_duration)
-    positions = dict(START_POSITIONS)
+    positions = {c['id']: START_POSITIONS[c['id']] for c in story['characters'] if c['id'] in START_POSITIONS}
     shots = []
     rl_scenes = []
     for scene in story["scenes"]:
@@ -115,8 +118,9 @@ def build_render_plan(story: dict, catalog: dict | None = None, settings: dict |
                   "output_width": int(video.get("width", 1920)), "output_height": int(video.get("height", 1080)),
                   "fps": int(video.get("fps", 30))},
         "story": story, "shots": shots, "scenes": rl_scenes,
-        "characters": {"milo": {"category": "boy", "voice_profile": "boy"},
-                       "mia": {"category": "girl", "voice_profile": "girl"}},
+        "characters": {c["id"]: {"category": c.get("category", "human"),
+                                 "voice_profile": VOICE_PROFILES.get(c["id"], "boy")}
+                       for c in story["characters"]},
     }
 
 def recompute_timeline(plan: dict) -> dict:
