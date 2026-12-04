@@ -8,6 +8,11 @@ from __future__ import annotations
 import math
 
 FPS = 30
+MOTION_V2 = False  # set from plan.motion_version by blender_engine
+
+def _smoothstep(x):
+    x = max(0.0, min(1.0, x))
+    return x * x * (3 - 2 * x)
 
 def F(seconds: float) -> int:
     return max(1, int(round(seconds * FPS)) + 1)
@@ -36,7 +41,7 @@ def interpolate_path(waypoints, start_s, end_s):
     steps = max(2, int(duration * 10))
     for i in range(steps + 1):
         t = start_s + duration * i / steps
-        dist = total * i / steps
+        dist = total * (_smoothstep(i / steps) if MOTION_V2 else i / steps)
         acc = 0.0; x, y = waypoints[-1]
         for a, b, d in segments:
             if acc + d >= dist:
@@ -59,7 +64,7 @@ def walk_cycle(arm, start_s, end_s, distance, stride=0.62):
     steps = max(2, int(duration * 10))
     for i in range(steps + 1):
         t = start_s + duration * i / steps
-        travelled = distance * i / steps
+        travelled = distance * (_smoothstep(i / steps) if MOTION_V2 else i / steps)
         phase = 2 * math.pi * travelled / (2 * stride)
         swing = 0.52 * math.sin(phase)
         key_bone(arm, "thigh.L", t, (0, 0, swing))
@@ -82,6 +87,10 @@ def idle(arm, start_s, end_s):
         key_bone(arm, "upper_arm.R", t, (0, 0, -0.05 * sway))
         key_bone(arm, "head", t, (0, 0.04 * sway, 0.02 * sway))
         key_bone(arm, "spine", t, (0, 0, -0.02))
+        if MOTION_V2:
+            breath = math.sin(2 * math.pi * t / 3.6)
+            key_bone(arm, "hips", t, (0, 0, 0.02 * breath))
+            key_bone(arm, "head", t, (0, 0.05 * sway, 0.02 * sway + 0.012 * breath))
 
 def talk_gesture(arm, start_s, end_s):
     steps = max(2, int((end_s - start_s) * 6))
@@ -91,6 +100,10 @@ def talk_gesture(arm, start_s, end_s):
         key_bone(arm, "upper_arm.R", t, (0, 0, -0.55 + 0.25 * wave_))
         key_bone(arm, "forearm.R", t, (0, 0, -0.45 + 0.2 * wave_))
         key_bone(arm, "head", t, (0, 0.05 * wave_, 0.03 * wave_))
+        if MOTION_V2:
+            slow = math.sin(2 * math.pi * t / 2.3 + 0.7)
+            key_bone(arm, "upper_arm.L", t, (0, 0, 0.06 * slow))
+            key_bone(arm, "spine", t, (0, 0, -0.03 + 0.015 * slow))
 
 def point_at(arm, at_s, hold_until):
     key_bone(arm, "upper_arm.R", at_s, (0, 0, -1.35))

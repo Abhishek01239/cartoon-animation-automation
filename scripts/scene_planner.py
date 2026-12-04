@@ -164,6 +164,7 @@ def build_render_plan(story: dict, catalog: dict | None = None, settings: dict |
         "video": {"width": int(video.get("render_width", 1600)), "height": int(video.get("render_height", 900)),
                   "output_width": int(video.get("width", 1920)), "output_height": int(video.get("height", 1080)),
                   "fps": int(video.get("fps", 30))},
+        "motion_version": 2,
         "story": story, "shots": shots, "scenes": rl_scenes,
         "characters": {c["id"]: {"category": c.get("category", "human"),
                                  "voice_profile": VOICE_PROFILES.get(c["id"], "boy")}

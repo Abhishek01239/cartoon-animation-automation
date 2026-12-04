@@ -14,6 +14,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import bpy
 from mathutils import Vector
+import character_animation
 from character_animation import (F, key_bone, key_obj, walk_cycle, idle, talk_gesture,
                                  point_at, bend_pickup, wave, set_expression, blink,
                                  lip_sync, move_along)
