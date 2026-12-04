@@ -25,7 +25,7 @@ from render_engine import IncompleteRender, render_all, render_frames
 from rl_feedback import guidance_and_genre, record_upload, refresh_from_analytics, rl_settings
 from scene_planner import build_render_plan, load_json, write_json
 from sound_engine import prepare_audio
-from video_editor import combine
+from video_editor import combine, make_thumbnail
 from youtube_publisher import publish_video
 
 VOICE_PROFILE_BY_CHARACTER = {"milo": "boy", "mia": "girl", "arjun": "boy", "sara": "girl", "grandpa": "elder", "grandma": "girl", "chotu": "boy", "villain": "villain"}
@@ -148,6 +148,7 @@ def combine_and_qc(args, settings, work_dir: Path, prepared: dict | None = None)
     final_video = _path(args.output) if args.output else output_dir / f"{slug}.mp4"
     log("video", f"Assembling 3D cartoon into {final_video}")
     combine(plan, audio_timeline, audio_timeline["music"], work_dir / "frames", final_video)
+    make_thumbnail(plan, work_dir / "frames", Path(final_video).with_name("thumbnail.jpg"))
 
     log("qc", "Running quality checks")
     report = run_qc(plan, final_video=final_video)

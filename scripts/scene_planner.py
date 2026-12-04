@@ -100,6 +100,12 @@ def validate_story(story: dict[str, Any]) -> dict[str, Any]:
             _require(line.get("speaker") in human_ids, "dialogue speaker must be a human story character")
             _require(bool(str(line.get("text", "")).strip()), "dialogue text required")
             _require(0 <= float(line["start"]) < duration, "dialogue start outside story duration")
+    lines = sorted((float(l["start"]), float(l.get("duration", 2.0))) for sc in story["scenes"] for l in sc.get("dialogue", []))
+    if lines:
+        prev_end = lines[0][0] + lines[0][1]
+        for start, dur in lines[1:]:
+            _require(start - prev_end <= 12.0, "dialogue gap over 12s: story would feel silent")
+            prev_end = max(prev_end, start + dur)
     return story
 
 def _camera_for(shot: dict, positions: dict) -> dict:

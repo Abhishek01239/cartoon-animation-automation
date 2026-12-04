@@ -158,7 +158,7 @@ def build_youtube_metadata(
     logline = _clean_text(plan.get("logline"), 1000)
     if logline:
         description_lines.append(logline)
-    description_lines.append("An original 2D animated cartoon created with the Cartoon Animation Automation pipeline.")
+    description_lines.append("An original 3D animated cartoon story created with the Cartoon Animation Automation pipeline.")
     genre = _clean_text(plan.get("genre"), 50)
     if genre:
         description_lines.append(f"Genre: {genre.title()}")
@@ -262,6 +262,22 @@ def upload_video_resumable(
     raise YouTubePublishError("YouTube upload did not complete")
 
 
+def set_thumbnail(video_id: str, thumbnail_path: str | Path, access_token: str, session: Any | None = None) -> dict[str, Any]:
+    """Best-effort custom thumbnail; failures never fail the upload."""
+    try:
+        http = session or _requests()
+        with open(thumbnail_path, "rb") as fh:
+            response = http.post(
+                "https://www.googleapis.com/upload/youtube/v3/thumbnails/set",
+                params={"videoId": video_id, "uploadType": "media"},
+                headers={"Authorization": f"Bearer {access_token}", "Content-Type": "image/jpeg"},
+                data=fh.read(), timeout=120)
+        if int(getattr(response, "status_code", 0)) >= 400:
+            return {"status": "failed", "error": _error_message("Thumbnail set failed", response)}
+        return {"status": "set"}
+    except Exception as exc:  # noqa: BLE001 - thumbnail is optional
+        return {"status": "failed", "error": str(exc)}
+
 def publish_video(
     video_path: str | Path,
     plan: Mapping[str, Any],
@@ -276,12 +292,15 @@ def publish_video(
     access_token = refresh_access_token(credentials, session=session)
     uploaded = upload_video_resumable(video_path, metadata, access_token, session=session)
     video_id = str(uploaded["id"])
+    thumb = Path(video_path).with_name("thumbnail.jpg")
+    thumbnail = set_thumbnail(video_id, thumb, access_token, session=session) if video_id and thumb.exists() else {"status": "skipped"}
     return {
         "status": "uploaded",
         "video_id": video_id,
         "url": f"https://youtu.be/{video_id}",
         "privacy_status": metadata["status"]["privacyStatus"],
         "title": metadata["snippet"]["title"],
+        "thumbnail": thumbnail,
     }
 
 
