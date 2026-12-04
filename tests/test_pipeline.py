@@ -46,6 +46,24 @@ class Test3DPipeline(unittest.TestCase):
         with self.assertRaises(StoryValidationError):
             validate_story(bad)
 
+    def test_new_character_with_spec_accepted(self):
+        story = json.loads(json.dumps(self.story))
+        old_id = story["characters"][0]["id"]
+        story["characters"][0] = {"id": "zoya", "name": "Zoya", "personality": "brave inventor girl",
+            "spec": {"age_group": "teen", "height": 1.7, "girl": True, "skin": [0.98, 0.72, 0.52],
+                     "hair": [0.1, 0.05, 0.04], "hair_style": "long", "top": [0.2, 0.7, 0.4],
+                     "bottom": [0.15, 0.3, 0.85], "shoes": [0.95, 0.95, 0.95],
+                     "accessories": ["glasses"], "voice": "girl"}}
+        for scene in story["scenes"]:
+            for shot in scene["shots"]:
+                for action in shot.get("actions", []):
+                    if action.get("character") == old_id: action["character"] = "zoya"
+            for line in scene.get("dialogue", []):
+                if line.get("speaker") == old_id: line["speaker"] = "zoya"
+        validate_story(story)
+        plan = build_render_plan(story, settings={"video": {"fps": 30}})
+        self.assertTrue(plan["shots"])
+
     def test_plan_has_cameras_and_shots(self):
         plan = build_render_plan(self.story, settings={"video": {"fps": 30}})
         self.assertEqual(len(plan["shots"]), 6)

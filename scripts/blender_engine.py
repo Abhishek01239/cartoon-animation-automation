@@ -685,7 +685,24 @@ def main():
     nt.links.new(hsv.outputs["Image"], comp.inputs["Image"])
 
     story_char_ids = [c["id"] for c in story.get("characters", [])]
-    chars = {cid: build_character(cid, CHARACTERS[cid]) for cid in story_char_ids if cid in CHARACTERS}
+    def _spec_for(entry):
+        base = dict(CHARACTERS.get(entry["id"], {"name": entry.get("name", entry["id"]), "height": 1.8,
+                    "skin": (1.0, 0.76, 0.58), "hair": (0.2, 0.1, 0.05), "top": (0.3, 0.5, 0.9),
+                    "bottom": (0.15, 0.3, 0.8), "shoes": (0.95, 0.95, 0.95), "girl": False}))
+        dyn = entry.get("spec") or {}
+        for k in ("skin", "hair", "top", "bottom", "shoes"):
+            if k in dyn: base[k] = tuple(dyn[k])
+        if "height" in dyn: base["height"] = float(dyn["height"])
+        if "girl" in dyn: base["girl"] = bool(dyn["girl"])
+        style = dyn.get("hair_style")
+        if style == "curly": base["curly"] = True
+        if style == "long": base["long_hair"] = True; base["wavy"] = True
+        if style == "bun": base["bun"] = True
+        for acc in dyn.get("accessories", []):
+            base[acc] = True
+        base["name"] = entry.get("name", base.get("name", entry["id"]))
+        return base
+    chars = {c["id"]: build_character(c["id"], _spec_for(c)) for c in story.get("characters", []) if c["id"] != "dog"}
     dog = build_dog() if "dog" in story_char_ids else None
     env_name = story["scenes"][0].get("environment", "sunny_park")
     clouds = ENVIRONMENT_BUILDERS.get(env_name, build_park_scenery)()
@@ -723,7 +740,7 @@ def main():
         prev_cam, prev_tgt = end_pos, tgt
 
     # --- choreography (data-driven from the shot plan) ---
-    positions = dict(START_POSITIONS)
+    positions = {cid: START_POSITIONS.get(cid, (-6.0 - 0.4 * i, 0.3 * ((i % 3) - 1))) for i, cid in enumerate(story_char_ids)}
     for cid, ch in chars.items():
         key_obj(ch["arm"], 0, loc=(positions[cid][0], positions[cid][1], 0), rot=(0, 0, 0))
     if dog is not None:

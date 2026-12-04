@@ -21,6 +21,40 @@ ENVIRONMENTS = {"sunny_park", "schoolyard", "beach", "kitchen", "living_room", "
 START_POSITIONS = {"milo": (-6.0, 0.0), "mia": (-6.8, 0.9), "arjun": (-6.2, -0.6), "sara": (-6.6, 0.5), "grandpa": (-6.4, 0.9), "grandma": (-6.9, 0.2), "chotu": (-5.8, 1.2), "villain": (-6.5, -0.9), "dog": (-7.4, 1.7)}
 CHEST_POS = (3.1, 0.5)
 VOICE_PROFILES = {"milo": "boy", "mia": "girl", "arjun": "boy", "sara": "girl", "grandpa": "elder", "grandma": "girl", "chotu": "boy", "villain": "villain", "dog": "animal"}
+HAIR_STYLES = {"spiky", "curly", "long", "bun", "bald", "slick", "short"}
+VOICE_NAMES = {"boy", "girl", "elder", "villain", "narrator"}
+ACCESSORIES = {"glasses", "mustache", "headband", "flower", "hoodie", "vest", "cardigan", "coat", "cane", "skirt", "collar"}
+
+def _color(value, field: str) -> list:
+    _require(isinstance(value, (list, tuple)) and len(value) == 3, f"spec.{field} must be [r,g,b]")
+    out = [float(v) for v in value]
+    _require(all(0.0 <= v <= 1.0 for v in out), f"spec.{field} values must be 0-1")
+    return out
+
+def normalize_character_spec(character: dict) -> dict | None:
+    """Validate a Groq-generated character spec; registered cast may omit it."""
+    spec = character.get("spec")
+    if spec is None:
+        return None
+    _require(isinstance(spec, dict), "character spec must be an object")
+    out = {}
+    for field in ("skin", "hair", "top", "bottom", "shoes"):
+        out[field] = _color(spec.get(field), field)
+    height = float(spec.get("height", 1.8))
+    _require(1.2 <= height <= 2.1, "spec.height must be 1.2-2.1")
+    out["height"] = height
+    out["girl"] = bool(spec.get("girl", False))
+    hair_style = str(spec.get("hair_style", "short"))
+    _require(hair_style in HAIR_STYLES, f"spec.hair_style must be one of {sorted(HAIR_STYLES)}")
+    out["hair_style"] = hair_style
+    voice = str(spec.get("voice", "girl" if out["girl"] else "boy"))
+    _require(voice in VOICE_NAMES, f"spec.voice must be one of {sorted(VOICE_NAMES)}")
+    out["voice"] = voice
+    accessories = [str(a) for a in spec.get("accessories", [])]
+    _require(set(accessories) <= ACCESSORIES, f"spec.accessories must be from {sorted(ACCESSORIES)}")
+    out["accessories"] = accessories
+    out["age_group"] = str(spec.get("age_group", "adult"))
+    return out
 KEY_POS = (0.5, 0.2)
 
 class StoryValidationError(ValueError):
@@ -35,7 +69,18 @@ def validate_story(story: dict[str, Any]) -> dict[str, Any]:
         _require(field in story, f"story missing {field}")
     _require(story["genre"] in GENRES, f"genre must be one of {sorted(GENRES)}")
     char_ids = [c.get("id") for c in story["characters"]]
-    _require(set(char_ids) <= CHARACTER_IDS and char_ids, f"characters must be from {sorted(CHARACTER_IDS)}")
+    _require(bool(char_ids) and len(set(char_ids)) == len(char_ids), "characters need unique ids")
+    human_ids = set()
+    for c in story["characters"]:
+        cid = str(c.get("id") or "")
+        _require(cid.replace("_", "").isalnum() and cid == cid.lower(), "character id must be a lowercase slug")
+        spec = normalize_character_spec(c)
+        if spec is not None:
+            c["spec"] = spec
+        _require(cid in CHARACTER_IDS or spec is not None or cid == "dog",
+                 f"new character {cid} needs a detailed spec")
+        if cid != "dog":
+            human_ids.add(cid)
     duration = float(story["duration_seconds"])
     _require(duration >= 15, "duration_seconds must be at least 15")
     for scene in story["scenes"]:
@@ -48,11 +93,11 @@ def validate_story(story: dict[str, Any]) -> dict[str, Any]:
             _require(float(shot["start"]) >= last_end - 0.01, "shots must not overlap")
             last_end = float(shot["end"])
             for action in shot.get("actions", []):
-                _require(action.get("character") in CHARACTER_IDS, "action character must be a registered 3D character")
+                _require(action.get("character") in char_ids, "action character must be a story character")
                 _require(action.get("character") != "dog" or action.get("action") in ("walk", "idle", "look"), "dog actions are walk/idle/look only")
                 _require(action.get("action") in ACTION_TYPES, f"unknown action {action.get('action')}")
         for line in scene.get("dialogue", []):
-            _require(line.get("speaker") in HUMAN_IDS, "dialogue speaker must be a human character")
+            _require(line.get("speaker") in human_ids, "dialogue speaker must be a human story character")
             _require(bool(str(line.get("text", "")).strip()), "dialogue text required")
             _require(0 <= float(line["start"]) < duration, "dialogue start outside story duration")
     return story
@@ -90,7 +135,9 @@ def build_render_plan(story: dict, catalog: dict | None = None, settings: dict |
                 line["start"] = round(float(line["start"]) * scale, 2)
         story["duration_seconds"] = float(target_duration)
         duration = float(target_duration)
-    positions = {c['id']: START_POSITIONS[c['id']] for c in story['characters'] if c['id'] in START_POSITIONS}
+    positions = {}
+    for i, c in enumerate(story['characters']):
+        positions[c['id']] = START_POSITIONS.get(c['id'], (-6.0 - 0.4 * i, 0.3 * ((i % 3) - 1)))
     shots = []
     rl_scenes = []
     for scene in story["scenes"]:

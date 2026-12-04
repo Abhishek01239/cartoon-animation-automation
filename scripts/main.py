@@ -80,7 +80,8 @@ def build_dialogue_timeline(story: dict, work_dir: Path) -> dict:
     for scene in story["scenes"]:
         for line in scene.get("dialogue", []):
             speaker = line["speaker"]
-            profile = profiles.get(VOICE_PROFILE_BY_CHARACTER.get(speaker, "narrator")) or profiles.get("narrator") or {"voice": "en-US-GuyNeural"}
+            spec_voice = next(((c.get("spec") or {}).get("voice") for c in story.get("characters", []) if c.get("id") == speaker), None)
+            profile = profiles.get(spec_voice or VOICE_PROFILE_BY_CHARACTER.get(speaker, "narrator")) or profiles.get("narrator") or {"voice": "en-US-GuyNeural"}
             stem = f"{scene['id']}_{index:02d}_{speaker}"
             audio_path, engine, _settings = synthesize_line(str(line["text"]), profile, str(line.get("emotion") or "neutral"), audio_dir, stem)
             duration = probe_duration(audio_path)

@@ -41,10 +41,10 @@ def _messages(genre: str, duration_seconds: int, catalog: dict, avoid_titles: li
               rl_guidance: str | None, correction: str = "") -> list[dict[str, str]]:
     system = (
         "You write original family-friendly 3D cartoon stories as strict JSON only. "
-        "Schema: {title, genre, duration_seconds, characters:[{id,name,personality}], "
+        "Schema: {title, genre, duration_seconds, characters:[{id,name,personality,spec:{age_group,height,girl,skin:[r,g,b],hair:[r,g,b],hair_style,top:[r,g,b],bottom:[r,g,b],shoes:[r,g,b],accessories:[],voice}}], "
         "scenes:[{id, environment, props:[], shots:[{id,type,start,end,actions:[{character,action,from,to,object}]}], "
         "dialogue:[{speaker,text,emotion,start}]}]}. "
-        "Characters (use 2-4): milo (cheerful boy), mia (smart girl), arjun (teen boy), sara (kind young woman), grandpa (wise elder), grandma (sweet elder), chotu (small kid), villain (sneaky villain), dog (loyal dog, actions walk/idle/look only, never speaks). "
+        "Invent 2-4 BRAND-NEW human characters for every story with new names and a detailed spec each: age_group (child/teen/adult/elder), height 1.2-2.1, girl true/false, skin/hair/top/bottom/shoes as [r,g,b] 0-1 colours, hair_style one of spiky/curly/long/bun/bald/slick/short, accessories from glasses/mustache/headband/flower/hoodie/vest/cardigan/coat/cane/skirt/collar, voice one of boy/girl/elder/villain/narrator. Character ids are lowercase slugs of their names. You may also include dog (loyal dog, actions walk/idle/look only, never speaks). Make every character visually distinct. "
         "Environments: sunny_park, schoolyard, beach, kitchen, living_room, forest. "
         "Shot types: wide_establishing, tracking_side, medium_two_shot, closeup_reaction, over_shoulder, wide_finale, low_angle, object_closeup, reaction. "
         "Actions: walk (with from/to [x,y], x between -6 and 3, y between -1 and 1.5), idle, talk, point, pick_up (object one of golden_key, gift, ball, trophy), unlock (object treasure_chest), wave, look. "
