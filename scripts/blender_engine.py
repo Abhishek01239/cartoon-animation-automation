@@ -52,6 +52,12 @@ def mat(name, rgb, rough=0.5, metal=0.0, emit=None, emit_strength=0.0):
     bsdf.inputs["Base Color"].default_value = (*rgb, 1)
     bsdf.inputs["Roughness"].default_value = rough
     bsdf.inputs["Metallic"].default_value = metal
+    if name.endswith("_skin"):
+        try:
+            bsdf.inputs["Subsurface Weight"].default_value = 0.25
+            bsdf.inputs["Subsurface Radius"].default_value = (1.0, 0.45, 0.3)
+        except Exception:
+            pass
     if emit:
         bsdf.inputs["Emission Color"].default_value = (*emit, 1)
         bsdf.inputs["Emission Strength"].default_value = emit_strength
@@ -651,7 +657,7 @@ def main():
         scene.render.engine = "BLENDER_EEVEE"
     eevee = getattr(scene, "eevee", None)
     if eevee is not None:
-        for attr, val in {"taa_render_samples": 16, "taa_samples": 16, "use_soft_shadows": True, "use_bloom": False}.items():
+        for attr, val in {"taa_render_samples": 16, "taa_samples": 16, "use_soft_shadows": True, "use_bloom": True, "bloom_threshold": 0.85, "bloom_intensity": 0.25, "use_gtao": True, "gtao_distance": 0.6, "use_ssr": False}.items():
             if hasattr(eevee, attr):
                 try: setattr(eevee, attr, val)
                 except Exception: pass
@@ -663,7 +669,20 @@ def main():
     world = bpy.data.worlds.new("World"); scene.world = world; world.use_nodes = True
     world.node_tree.nodes["Background"].inputs[0].default_value = (0.55, 0.78, 1.0, 1)
     world.node_tree.nodes["Background"].inputs[1].default_value = 0.55
+    # Standard (sRGB) keeps cartoon colours vivid; AgX washed them out in tests.
     scene.view_settings.view_transform = "Standard"
+    scene.view_settings.exposure = 0.0
+    # compositor grade: gentle saturation + contrast lift for a polished cartoon look
+    scene.use_nodes = True
+    nt = scene.node_tree
+    nt.nodes.clear()
+    rl = nt.nodes.new("CompositorNodeRLayers")
+    hsv = nt.nodes.new("CompositorNodeHueSat")
+    hsv.inputs["Saturation"].default_value = 1.12
+    hsv.inputs["Value"].default_value = 1.03
+    comp = nt.nodes.new("CompositorNodeComposite")
+    nt.links.new(rl.outputs["Image"], hsv.inputs["Image"])
+    nt.links.new(hsv.outputs["Image"], comp.inputs["Image"])
 
     story_char_ids = [c["id"] for c in story.get("characters", [])]
     chars = {cid: build_character(cid, CHARACTERS[cid]) for cid in story_char_ids if cid in CHARACTERS}
@@ -680,11 +699,13 @@ def main():
     env = build_props(prop_name, with_chest)
     env["clouds"] = clouds
 
-    sun_data = bpy.data.lights.new("Sun", "SUN"); sun_data.energy = 2.6; sun_data.angle = 0.35
+    sun_data = bpy.data.lights.new("Sun", "SUN"); sun_data.energy = 3.2; sun_data.angle = 0.35
     sun = bpy.data.objects.new("Sun", sun_data); sun.rotation_euler = (math.radians(48), 0, math.radians(-35))
     bpy.context.collection.objects.link(sun)
     area_data = bpy.data.lights.new("Key", "AREA"); area_data.energy = 180; area_data.shape = "DISK"; area_data.size = 5
     area = bpy.data.objects.new("Key", area_data); area.location = (-3, -5, 6); bpy.context.collection.objects.link(area)
+    rim_data = bpy.data.lights.new("Rim", "AREA"); rim_data.energy = 120; rim_data.shape = "DISK"; rim_data.size = 4
+    rim = bpy.data.objects.new("Rim", rim_data); rim.location = (2, 6, 5); rim.rotation_euler = (math.radians(120), 0, math.radians(180)); bpy.context.collection.objects.link(rim)
 
     cam_data = bpy.data.cameras.new("Cam"); cam_data.lens = 22 if args.height > args.width else 36
     cam = bpy.data.objects.new("Cam", cam_data); bpy.context.collection.objects.link(cam); scene.camera = cam
@@ -838,6 +859,13 @@ def main():
         for ch in chars.values():
             set_expression(ch["face"], "happy", open_time + 0.3)
 
+    # Animation polish: clamped Bezier handles prevent overshoot and stray movement.
+    for action in bpy.data.actions:
+        for fc in action.fcurves:
+            for kp in fc.keyframe_points:
+                kp.interpolation = "BEZIER"
+                kp.handle_left_type = "AUTO_CLAMPED"
+                kp.handle_right_type = "AUTO_CLAMPED"
     bpy.context.view_layer.update()
     if args.test:
         for fr in (60, 210, 360, 540, 660, 750, 840):
