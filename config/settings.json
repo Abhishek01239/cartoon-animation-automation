@@ -25,7 +25,7 @@
     "default_blender_binary": "blender",
     "retries": 2,
     "engine": "BLENDER_EEVEE",
-    "note": "3D Eevee render at 1600x900, upscaled to 1920x1080 on assembly; use a GPU runner to render native 1080p faster"
+    "note": "3D Eevee vertical Shorts render at 900x1600, upscaled to 1080x1920 on assembly; every frame rendered, resumable in chunks"
   },
   "rl": {
     "enabled": true,
@@ -37,10 +37,10 @@
   },
   "video": {
     "fps": 30,
-    "width": 1920,
-    "height": 1080,
-    "render_width": 1600,
-    "render_height": 900,
+    "width": 1080,
+    "height": 1920,
+    "render_width": 900,
+    "render_height": 1600,
     "target_loudness_lufs": -16.0
   },
   "youtube": {
@@ -48,9 +48,9 @@
     "category_id": "1",
     "default_language": "en",
     "description_footer": "",
-    "enabled": false,
+    "enabled": true,
     "made_for_kids": false,
-    "privacy_status": "private",
+    "privacy_status": "public",
     "tags": [
       "cartoon",
       "animation",

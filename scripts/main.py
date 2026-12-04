@@ -44,13 +44,19 @@ def _youtube_enabled(args, settings) -> bool:
     return bool(args.publish_youtube or _env_true("YOUTUBE_PUBLISH") or (settings.get("youtube") or {}).get("enabled"))
 
 def _load_history(work_dir: Path) -> list[str]:
-    p = work_dir / "story_history.json"
-    if not p.exists():
-        return []
-    try:
-        return [str(i.get("title")) for i in json.loads(p.read_text(encoding="utf-8")) if isinstance(i, dict) and i.get("title")]
-    except Exception:
-        return []
+    titles: list[str] = []
+    for p in (work_dir / "story_history.json", PROJECT_ROOT / "data" / "rl_history.json"):
+        if not p.exists():
+            continue
+        try:
+            loaded = json.loads(p.read_text(encoding="utf-8"))
+            entries = loaded.get("uploads", loaded) if isinstance(loaded, dict) else loaded
+            for i in entries if isinstance(entries, list) else []:
+                if isinstance(i, dict) and i.get("title") and str(i["title"]) not in titles:
+                    titles.append(str(i["title"]))
+        except Exception:
+            pass
+    return titles
 
 def _append_history(work_dir: Path, story: dict) -> None:
     p = work_dir / "story_history.json"
@@ -93,7 +99,7 @@ def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
     if catalog.get("errors"):
         raise RuntimeError("3D asset registry has errors: " + "; ".join(catalog["errors"]))
 
-    duration_seconds = int(args.duration_seconds or (args.duration_minutes * 60))
+    duration_seconds = 60  # every production is a 60-second Short
     if args.story_file:
         log("story", f"Loading story file {args.story_file}")
         story = load_story_file(_path(args.story_file))
@@ -114,7 +120,7 @@ def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
     write_json(story, work_dir / "story.json")
 
     log("plan", "Building 3D shot plan")
-    plan = build_render_plan(story, catalog, settings, target_duration=float(duration_seconds) if not (args.story_file or args.sample_story) else None)
+    plan = build_render_plan(story, catalog, settings, target_duration=float(duration_seconds))
     write_json(plan, work_dir / "plan.json")
 
     log("dialogue", "Generating character voices")

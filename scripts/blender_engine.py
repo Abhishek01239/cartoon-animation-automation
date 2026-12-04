@@ -651,7 +651,7 @@ def main():
         scene.render.engine = "BLENDER_EEVEE"
     eevee = getattr(scene, "eevee", None)
     if eevee is not None:
-        for attr, val in {"taa_render_samples": 2, "taa_samples": 2, "use_soft_shadows": True, "use_bloom": False}.items():
+        for attr, val in {"taa_render_samples": 16, "taa_samples": 16, "use_soft_shadows": True, "use_bloom": False}.items():
             if hasattr(eevee, attr):
                 try: setattr(eevee, attr, val)
                 except Exception: pass
@@ -686,7 +686,7 @@ def main():
     area_data = bpy.data.lights.new("Key", "AREA"); area_data.energy = 180; area_data.shape = "DISK"; area_data.size = 5
     area = bpy.data.objects.new("Key", area_data); area.location = (-3, -5, 6); bpy.context.collection.objects.link(area)
 
-    cam_data = bpy.data.cameras.new("Cam"); cam_data.lens = 36
+    cam_data = bpy.data.cameras.new("Cam"); cam_data.lens = 22 if args.height > args.width else 36
     cam = bpy.data.objects.new("Cam", cam_data); bpy.context.collection.objects.link(cam); scene.camera = cam
     target = empty("CamTarget", (0, 0, 1.1))
     con = cam.constraints.new("TRACK_TO"); con.target = target; con.track_axis = "TRACK_NEGATIVE_Z"; con.up_axis = "UP_Y"

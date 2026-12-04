@@ -59,8 +59,8 @@ def render_frames(plan_path: Path | str, *, work_dir: Path | str, retries: int =
     started = time.time()
 
     def is_complete() -> bool:
-        existing = _existing_frames(frames_dir)
-        return len(existing) >= total - 2 and (not existing or max(existing) >= total - 2)
+        # Every frame matters: complete only when no frame is missing.
+        return not _missing_ranges(_existing_frames(frames_dir), total)
 
     existing = _existing_frames(frames_dir)
     _write_progress(work_dir, len(existing), total, is_complete())

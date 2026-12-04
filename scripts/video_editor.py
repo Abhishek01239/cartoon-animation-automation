@@ -11,6 +11,11 @@ def combine(plan: dict[str, Any], audio_timeline: dict[str, Any], music_path: st
     fps = int(video.get("fps", 30))
     out_w = int(video.get("output_width", 1920)); out_h = int(video.get("output_height", 1080))
     duration = float(plan["duration_seconds"])
+    total_frames = int(round(duration * fps)) + 1
+    frames_path = Path(frames_dir)
+    missing = [i for i in range(1, total_frames + 1) if not (frames_path / f"frame_{i:04d}.jpg").exists()]
+    if missing:
+        raise RuntimeError(f"Refusing to assemble: {len(missing)} of {total_frames} frames missing (first missing: {missing[:5]})")
     inputs = ["-framerate", str(fps), "-i", str(Path(frames_dir) / "frame_%04d.jpg"), "-i", str(music_path)]
     filters = ["[1:a]volume=0.85[m]"]; labels = ["[m]"]
     for i, line in enumerate(audio_timeline["timeline"], start=2):
