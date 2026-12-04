@@ -15,39 +15,128 @@ on:
         description: "Use the sample story instead of Groq"
         required: false
         default: "false"
+      restart_count:
+        description: "Automatic restart number (set by the workflow itself)"
+        required: false
+        default: "0"
+      cache_key:
+        description: "Resume cache key (set by the workflow itself)"
+        required: false
+        default: ""
   schedule:
     - cron: "30 8 * * *"
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: cartoon-automation
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    # GitHub-hosted jobs stop at 6 hours. The render budget below stops at
+    # about 5h20m so progress can be saved and a fresh run started.
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
+
+      - name: Compute resume cache key
+        id: cachekey
+        run: |
+          KEY="${{ inputs.cache_key }}"
+          if [ -z "$KEY" ]; then KEY="cartoon-$(date -u +%Y%m%d)"; fi
+          echo "key=$KEY" >> "$GITHUB_OUTPUT"
+          echo "Resume cache key: $KEY (restart ${{ inputs.restart_count || '0' }})"
+
+      - name: Restore render progress
+        uses: actions/cache/restore@v4
+        with:
+          path: temp
+          key: ${{ steps.cachekey.outputs.key }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.cachekey.outputs.key }}-
+
       - name: Install Blender, FFmpeg and Python deps
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq blender ffmpeg xvfb libegl1 libgl1 libglx-mesa0 libgl1-mesa-dri python3-numpy python3-requests
           python3 -m pip install --quiet kokoro-onnx soundfile edge-tts || true
-      - name: Build 3D cartoon
+
+      - name: Build 3D cartoon (resumable)
+        id: pipeline
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
-          YOUTUBE_PUBLISH: ${{ vars.YOUTUBE_PUBLISH }}
-          YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS }}
+          YOUTUBE_PUBLISH: "true"
+          YOUTUBE_PRIVACY_STATUS: "public"
+          RENDER_BUDGET_SECONDS: "19200"
+          RENDER_CHUNK_FRAMES: "120"
         run: |
           SAMPLE_ARG=""
           if [ "${{ inputs.sample_story }}" = "true" ]; then SAMPLE_ARG="--sample-story"; fi
-          python3 scripts/main.py --genre "${{ inputs.genre || 'auto' }}" --duration-minutes "${{ inputs.duration_minutes || '1' }}" $SAMPLE_ARG
+          set +e
+          python3 scripts/main.py --genre "${{ inputs.genre || 'auto' }}" --duration-minutes "${{ inputs.duration_minutes || '1' }}" --resume $SAMPLE_ARG
+          CODE=$?
+          set -e
+          echo "exit_code=$CODE" >> "$GITHUB_OUTPUT"
+          if [ -f temp/render_progress.json ]; then cat temp/render_progress.json; fi
+          if [ "$CODE" != "0" ] && [ "$CODE" != "75" ]; then exit "$CODE"; fi
+
+      - name: Save render progress
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: temp
+          key: ${{ steps.cachekey.outputs.key }}-${{ github.run_id }}
+
+      - name: Restart workflow to continue rendering
+        if: steps.pipeline.outputs.exit_code == '75'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          COUNT="${{ inputs.restart_count || '0' }}"
+          NEXT=$((COUNT + 1))
+          if [ "$NEXT" -gt 5 ]; then
+            echo "Restart limit reached (5). Render progress stays in cache ${{ steps.cachekey.outputs.key }}."
+            exit 1
+          fi
+          echo "Video not finished yet. Starting restart $NEXT to continue from saved frames."
+          gh workflow run cartoon.yml --ref "${{ github.ref_name }}" \
+            -f genre="${{ inputs.genre || 'auto' }}" \
+            -f duration_minutes="${{ inputs.duration_minutes || '1' }}" \
+            -f sample_story="${{ inputs.sample_story || 'false' }}" \
+            -f restart_count="$NEXT" \
+            -f cache_key="${{ steps.cachekey.outputs.key }}"
+
       - name: Upload finished video
+        if: steps.pipeline.outputs.exit_code == '0'
         uses: actions/upload-artifact@v4
         with:
           name: cartoon3d
           path: output/*.mp4
+
       - name: Commit RL learning back
+        if: steps.pipeline.outputs.exit_code == '0'
         run: |
           git config user.name "cartoon-automation"
           git config user.email "automation@users.noreply.github.com"
           git add data/rl_history.json data/rl_state.json || true
           git commit -m "Update RL analytics learning" || echo "no RL changes"
           git push || echo "RL commit-back skipped"
+
+      - name: Start next Short with a new story
+        if: steps.pipeline.outputs.exit_code == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NEW_KEY="cartoon-$(date -u +%Y%m%d%H%M%S)"
+          echo "Upload finished. Starting the next 60-second Short with a new story (cache $NEW_KEY)."
+          gh workflow run cartoon.yml --ref "${{ github.ref_name }}" \
+            -f genre="auto" \
+            -f duration_minutes="1" \
+            -f sample_story="false" \
+            -f restart_count="0" \
+            -f cache_key="$NEW_KEY"
