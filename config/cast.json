@@ -17,7 +17,8 @@
       "start": [-5.4, 0.0],
       "look": {"height": 1.38, "skin": [0.96, 0.74, 0.60], "hair": [0.32, 0.18, 0.08], "hair_style": "messy",
                "top": [0.96, 0.46, 0.12], "bottom": [0.18, 0.30, 0.62], "shoes": [0.95, 0.95, 0.95],
-               "eyes": [0.30, 0.20, 0.10], "accessories": ["hoodie"]}
+               "eyes": [0.30, 0.20, 0.10], "accessories": ["hoodie"],
+               "model": "assets/characters/leo.blend", "rig_height": 2.104}
     },
     {
       "id": "ruby",

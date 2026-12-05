@@ -25,10 +25,14 @@ ALL_IDS = HUMAN_IDS | {PET["id"]}
 START_POSITIONS = {**{cid: tuple(c["start"]) for cid, c in CHARACTERS.items()}, PET["id"]: tuple(PET["start"])}
 VOICE_PROFILES = {cid: c["voice"] for cid, c in CHARACTERS.items()}
 HEIGHTS = {cid: float(c["look"]["height"]) for cid, c in CHARACTERS.items()}
+# A sculpted model (tools/import_character.py) is built in rig units whose leg matches the
+# physics rig; its full height in those units is "rig_height" (the head is cartoon-big).
+RIG_HEIGHTS = {cid: float(c["look"].get("rig_height", REFERENCE_HEIGHT)) for cid, c in CHARACTERS.items()}
+MODELS = {cid: c["look"]["model"] for cid, c in CHARACTERS.items() if c["look"].get("model")}
 
 
 def scale_of(cid: str) -> float:
-    return HEIGHTS.get(cid, REFERENCE_HEIGHT) / REFERENCE_HEIGHT
+    return HEIGHTS.get(cid, REFERENCE_HEIGHT) / RIG_HEIGHTS.get(cid, REFERENCE_HEIGHT)
 
 
 def prompt_summary() -> str:

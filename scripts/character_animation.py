@@ -218,8 +218,30 @@ def lip_sync(face, lines):
         mouth.keyframe_insert("scale", frame=F(start + dur + 0.15))
 
 
+def _bake_shader_face(face, plan, frames):
+    """Faces painted in the skin shader (imported models): key its control values."""
+    nodes = face["nodes"]
+    for f in frames:
+        c = plan.sample((f - 1) / FPS)
+        vals = {
+            "blink": min(1.0, c["blink"]),
+            "eye_size": 0.92 + 0.35 * (c["eye_scale"] - 1.0),
+            "look_y": c["look"][0], "look_z": c["look"][1],
+            "mouth_open": max(0.0, min(1.0, (c["mouth_open"] - 0.62) / 0.65)),
+            "mouth_wide": c["mouth_width"],
+            "brow": c["brow_raise"] * 0.25,
+        }
+        for name, v in vals.items():
+            node = nodes.get(name)
+            if node is not None:
+                node.outputs[0].default_value = v
+                node.outputs[0].keyframe_insert("default_value", frame=f)
+
+
 def bake_face(face, plan, frames):
     """Key a face_motion.FacePlan on the given frames (every rendered frame)."""
+    if face.get("kind") == "shader":
+        return _bake_shader_face(face, plan, frames)
     for f in frames:
         c = plan.sample((f - 1) / FPS)
         for side in ("L", "R"):

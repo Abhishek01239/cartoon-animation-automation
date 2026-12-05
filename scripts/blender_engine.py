@@ -335,6 +335,32 @@ def build_character(cid: str, spec: dict):
     targets = rig_legs_ik(cid, arm)
     return {"arm": arm, "face": face, "hands": hands, "head_mesh": head_mesh, "scale": scale, "targets": targets}
 
+def load_model_character(cid: str, spec: dict, path: str):
+    """Append a character made by tools/import_character.py (rig + body + hand anchors)."""
+    blend = Path(__file__).resolve().parent.parent / path
+    with bpy.data.libraries.load(str(blend), link=False) as (src, dst):
+        dst.objects = [n for n in src.objects if n.startswith(cid + "_")]
+    for o in dst.objects:
+        if o is not None:
+            bpy.context.collection.objects.link(o)
+    arm = bpy.data.objects[cid + "_rig"]; body = bpy.data.objects[cid + "_body"]
+    rig_height = float(arm.get("rig_height", series_cast.RIG_HEIGHTS.get(cid, 1.85)))
+    scale = spec["height"] / rig_height
+    arm.scale = (scale, scale, scale)
+    targets = rig_legs_ik(cid, arm)
+    mat = body.data.materials[0]
+    face = {"kind": "shader", "nodes": mat.node_tree.nodes}
+    hands = {s: bpy.data.objects.get(f"{cid}_hand.{s}") for s in ("L", "R")}
+    return {"arm": arm, "face": face, "hands": hands, "head_mesh": body, "scale": scale, "targets": targets}
+
+
+def make_character(cid: str, spec: dict):
+    model = series_cast.MODELS.get(cid)
+    if model and (Path(__file__).resolve().parent.parent / model).exists():
+        return load_model_character(cid, spec, model)
+    return build_character(cid, spec)
+
+
 def rig_legs_ik(cid: str, arm):
     """Two-bone IK legs: world-space foot targets drive the legs, so planted feet stay put.
 
@@ -875,7 +901,7 @@ def main():
     character_animation.MOTION_V2 = int(plan.get("motion_version", 1)) >= 2
     def _spec_for(entry):
         return dict(CHARACTERS[entry["id"]])
-    chars = {c["id"]: build_character(c["id"], _spec_for(c)) for c in story.get("characters", []) if c["id"] != "dog"}
+    chars = {c["id"]: make_character(c["id"], _spec_for(c)) for c in story.get("characters", []) if c["id"] != "dog"}
     dog = build_dog() if "dog" in story_char_ids else None
     env_name = story["scenes"][0].get("environment", "sunny_park")
     clouds = ENVIRONMENT_BUILDERS.get(env_name, build_park_scenery)()

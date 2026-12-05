@@ -90,6 +90,12 @@ class FacePlan:
             t += rnd.uniform(2.0, 5.0) if rnd.random() > 0.12 else 0.35   # sometimes a double blink
         # never blink right on top of an expression change: it reads as a twitch
         self.blinks = [b for b in blinks if all(abs(b - et) > 0.2 for et, _ in ev[1:])]
+        # gaze: small, quick eye shifts (saccades) every 1-3 s, held in between
+        self.gaze = [(0.0, 0.0, 0.0)]
+        t = rnd.uniform(0.8, 2.0)
+        while t < self.duration:
+            self.gaze.append((t, rnd.uniform(-0.6, 0.6), rnd.uniform(-0.35, 0.3)))
+            t += rnd.uniform(1.0, 3.0)
 
     def expression(self, t: float):
         prev = EXPRESSIONS["neutral"]; cur = EXPRESSIONS.get(self.events[0][1], prev); t_cur = -1e9
@@ -133,6 +139,15 @@ class FacePlan:
             return weight, 0.35 + 0.95 * level, _viseme_width(ln["text"], frac)
         return 0.0, 0.0, 1.0
 
+    def look(self, t: float):
+        prev = self.gaze[0]; cur = self.gaze[0]
+        for g in self.gaze:
+            if g[0] > t:
+                break
+            prev, cur = cur, g
+        a = _smooth((t - cur[0]) / 0.09)          # a saccade takes about 90 ms
+        return (prev[1] + (cur[1] - prev[1]) * a, prev[2] + (cur[2] - prev[2]) * a)
+
     def sample(self, t: float) -> dict:
         raise_, tilt, rest_mouth, eye_scale = self.expression(t)
         w, talk_open, width = self.speech(t)
@@ -142,6 +157,7 @@ class FacePlan:
             "eye": eye_scale * (1.0 - 0.88 * self.blink(t)),
             "mouth_open": rest + (talk_open - rest) * w,
             "mouth_width": 1.0 + (width - 1.0) * w,
+            "blink": self.blink(t), "eye_scale": eye_scale, "look": self.look(t),
         }
 
 
