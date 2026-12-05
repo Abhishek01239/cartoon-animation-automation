@@ -7,7 +7,7 @@ If the time budget (RENDER_BUDGET_SECONDS) runs out before all frames exist,
 IncompleteRender is raised so the caller can save progress and restart.
 """
 from __future__ import annotations
-import json, os, subprocess, sys, time
+import json, os, signal, subprocess, sys, time
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -45,6 +45,41 @@ def _write_progress(work_dir: Path, done: int, total: int, complete: bool) -> di
     (work_dir / "render_progress.json").write_text(json.dumps(progress, indent=2), encoding="utf-8")
     return progress
 
+def _effective_budget_seconds(budget: float, reserve: float | None = None) -> float:
+    """Return the render-only budget after reserving time for job setup.
+
+    GitHub's job timeout includes checkout/install/cache steps, while
+    RENDER_BUDGET_SECONDS is measured from the render stage. Reserve setup
+    time so rendering stops with IncompleteRender (exit 75) before the job
+    itself is cancelled.
+    """
+    if budget <= 0:
+        return 0.0
+    if reserve is None:
+        reserve = float(os.environ.get("RENDER_SETUP_RESERVE_SECONDS", "3600") or 0)
+    return budget - reserve if budget > reserve else budget
+
+def _run_blender(cmd: list[str], timeout_seconds: float | None) -> subprocess.CompletedProcess:
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, start_new_session=True)
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout_seconds)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            stdout, stderr = proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            stdout, stderr = proc.communicate()
+        raise subprocess.TimeoutExpired(cmd, timeout_seconds, output=stdout, stderr=stderr)
+    return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+
 def render_frames(plan_path: Path | str, *, work_dir: Path | str, retries: int = 2,
                   blender_binary: str | None = None) -> Path:
     work_dir = Path(work_dir)
@@ -55,8 +90,9 @@ def render_frames(plan_path: Path | str, *, work_dir: Path | str, retries: int =
     fps = int(video.get("fps", 30))
     total = int(round(float(plan["duration_seconds"]) * fps)) + 1
     chunk = int(os.environ.get("RENDER_CHUNK_FRAMES", "120"))
-    budget = float(os.environ.get("RENDER_BUDGET_SECONDS", "0") or 0)
-    started = time.time()
+    budget = _effective_budget_seconds(float(os.environ.get("RENDER_BUDGET_SECONDS", "0") or 0))
+    started = time.monotonic()
+    deadline = started + budget if budget else None
 
     def is_complete() -> bool:
         # Every frame matters: complete only when no frame is missing.
@@ -70,9 +106,10 @@ def render_frames(plan_path: Path | str, *, work_dir: Path | str, retries: int =
     for range_start, range_end in _missing_ranges(existing, total):
         cursor = range_start
         while cursor <= range_end:
-            if budget and time.time() - started > budget:
+            if deadline is not None and time.monotonic() >= deadline:
                 progress = _write_progress(work_dir, len(_existing_frames(frames_dir)), total, False)
                 raise IncompleteRender(progress)
+            chunk_start = cursor
             chunk_end = min(cursor + chunk - 1, range_end)
             cmd = ["xvfb-run", "-a", blender, "--background", "--factory-startup",
                    "--python", str(PROJECT_ROOT / "scripts" / "blender_engine.py"), "--",
@@ -82,10 +119,20 @@ def render_frames(plan_path: Path | str, *, work_dir: Path | str, retries: int =
                    "--frame-start", str(cursor), "--frame-end", str(chunk_end)]
             last_error = None
             for attempt in range(retries + 1):
-                result = subprocess.run(cmd, capture_output=True, text=True)
+                timeout_seconds = None
+                if deadline is not None:
+                    timeout_seconds = deadline - time.monotonic()
+                    if timeout_seconds <= 0:
+                        progress = _write_progress(work_dir, len(_existing_frames(frames_dir)), total, False)
+                        raise IncompleteRender(progress)
+                try:
+                    result = _run_blender(cmd, timeout_seconds)
+                except subprocess.TimeoutExpired:
+                    progress = _write_progress(work_dir, len(_existing_frames(frames_dir)), total, False)
+                    raise IncompleteRender(progress)
                 produced = _existing_frames(frames_dir)
                 missing_chunk = [i for i in range(cursor, chunk_end + 1) if i not in produced]
-                output_tail = (result.stdout + "\n" + result.stderr)[-1200:]
+                output_tail = ((result.stdout or "") + "\n" + (result.stderr or ""))[-1200:]
                 if result.returncode == 0 and not missing_chunk and "Traceback" not in output_tail:
                     break
                 last_error = (f"frames {cursor}-{chunk_end} attempt {attempt + 1}: rc={result.returncode} "
@@ -93,7 +140,9 @@ def render_frames(plan_path: Path | str, *, work_dir: Path | str, retries: int =
             else:
                 raise RuntimeError(f"Blender 3D render failed: {last_error}")
             cursor = chunk_end + 1
-            _write_progress(work_dir, len(_existing_frames(frames_dir)), total, is_complete())
+            progress = _write_progress(work_dir, len(_existing_frames(frames_dir)), total, is_complete())
+            print(f"[render] chunk {chunk_start}-{chunk_end} done; "
+                  f"frames {progress['frames_done']}/{progress['frames_total']} ({progress['percent']}%)", flush=True)
 
     if is_complete():
         _write_progress(work_dir, len(_existing_frames(frames_dir)), total, True)
