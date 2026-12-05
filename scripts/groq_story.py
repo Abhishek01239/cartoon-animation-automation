@@ -47,18 +47,32 @@ def _call_groq(messages: list[dict[str, str]], *, model: str, temperature: float
         raise RuntimeError(f"Groq API request failed with HTTP {response.status_code}: {response.text[:500]}")
     return str(response.json()["choices"][0]["message"]["content"])
 
+def _cast_rule(pool: list[str]) -> str:
+    humans = [c for c in pool if c in series_cast.HUMAN_IDS]
+    if len(humans) <= 1:
+        who = humans[0] if humans else pool[0]
+        return (f"Only one character has a 3D model: {who}. Write a solo story: {who} is the hero, talks to "
+                "the viewer and thinks out loud, and solves the problem alone. Use NO other characters:\n")
+    most = min(4, len(pool))
+    return (f"Only these characters have 3D models. YOU choose the best 2-{most} of them for this story "
+            "(the ones whose personalities make the funniest or warmest episode) and use NO others; keep their "
+            "personalities consistent:\n")
+
+
 def _messages(genre: str, duration_seconds: int, catalog: dict, avoid_titles: list[str],
-              rl_guidance: str | None, correction: str = "") -> list[dict[str, str]]:
+              rl_guidance: str | None, correction: str = "", pool: list[str] | None = None) -> list[dict[str, str]]:
+    pool = sorted(pool or series_cast.ALL_IDS)
     system = (
         f"You write episodes of the original family 3D cartoon series '{series_cast.SERIES['title']}' as strict JSON only. "
         f"Audience: {series_cast.SERIES['audience']}. Write in natural American English (US spelling) that children in "
         "the US, Canada, the UK and Australia all understand. "
         f"Tone: {series_cast.SERIES['tone']} "
-        "Every episode is a NEW story with the SAME recurring cast. Use 2-4 of these characters and NO others; keep their personalities consistent:\n"
-        f"{series_cast.prompt_summary()}\n"
+        "Every episode is a NEW story with the SAME recurring characters. "
+        f"{_cast_rule(pool)}"
+        f"{series_cast.prompt_summary(pool)}\n"
         "Schema: {title, genre, duration_seconds, characters:[{id}], "
         "scenes:[{id, environment, props:[], shots:[{id,type,start,end,actions:[{character,action,from,to,object}]}], "
-        "dialogue:[{speaker,text,emotion,start}]}]}. Character ids must be exactly the ids above; the dog never speaks "
+        "dialogue:[{speaker,text,emotion,start}]}]}. List in characters only the ones you cast; ids must be exactly the ids above; the dog never speaks "
         "and only does walk/idle/look. "
         f"Settings: {series_cast.SERIES['settings']} Environments: sunny_park, schoolyard, beach, kitchen, living_room, forest. "
         "Scene style reference (original scenes only, never copy reference characters): warm storybook 3D; cozy wooden cottage interiors with bookshelves, fireplace, armchair, rugs and lived-in props; sunlit forest/garden exteriors with lush trees, fences, flowers and dirt paths; rich saturated colours and clear cinematic depth. "
@@ -74,18 +88,20 @@ def _messages(genre: str, duration_seconds: int, catalog: dict, avoid_titles: li
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 def generate_story(*, genre: str, duration_seconds: int, catalog: dict, settings: dict,
-                   avoid_titles: list[str] | None = None, rl_guidance: str | None = None) -> dict:
+                   avoid_titles: list[str] | None = None, rl_guidance: str | None = None,
+                   pool: list[str] | None = None) -> dict:
+    """Write a story that casts only characters from `pool` (default: the whole cast)."""
     groq = (settings or {}).get("groq", {})
     model = os.environ.get("GROQ_MODEL") or groq.get("model") or DEFAULT_MODEL
     endpoint = groq.get("endpoint") or DEFAULT_ENDPOINT
     correction = ""
     last_error: Exception | None = None
     for _ in range(2):
-        text = _call_groq(_messages(genre, duration_seconds, catalog, avoid_titles or [], rl_guidance, correction),
+        text = _call_groq(_messages(genre, duration_seconds, catalog, avoid_titles or [], rl_guidance, correction, pool),
                           model=model, temperature=float(groq.get("temperature", 0.85)),
                           max_tokens=int(groq.get("max_tokens", 7000)), endpoint=endpoint)
         try:
-            story = validate_story(_extract_json(text))
+            story = validate_story(_extract_json(text), allowed=pool)
             story["duration_seconds"] = duration_seconds
             return story
         except Exception as exc:

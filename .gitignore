@@ -35,3 +35,5 @@ private_assets/
 *.rar
 *.7z
 assets/**/*.zip
+*.blend[0-9]
+*.blend[0-9][0-9]

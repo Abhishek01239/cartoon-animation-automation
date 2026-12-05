@@ -35,9 +35,35 @@ def scale_of(cid: str) -> float:
     return HEIGHTS.get(cid, REFERENCE_HEIGHT) / RIG_HEIGHTS.get(cid, REFERENCE_HEIGHT)
 
 
-def prompt_summary() -> str:
-    """Cast description for the story writer."""
+ROOT = CAST_PATH.parent.parent
+
+
+def model_ids(root: Path | str | None = None) -> list[str]:
+    """Characters whose 3D model file is actually here (private assets checked out)."""
+    base = Path(root) if root else ROOT
+    return [cid for cid, rel in MODELS.items() if (base / rel).is_file()]
+
+
+def story_pool(mode: str = "models", root: Path | str | None = None) -> tuple[list[str], str]:
+    """Which characters the story writer may cast, and why.
+
+    mode "models": only characters with a 3D model in the library (the user's assets).
+    If none is available (private assets missing) the whole cast is used, so the daily
+    episode still renders, and the reason says so. mode "all": the whole cast.
+    """
+    if mode == "models":
+        ids = model_ids(root)
+        if ids:
+            return ids, f"3D models in the library: {', '.join(ids)}"
+        return sorted(ALL_IDS), "WARNING: no 3D models found (private assets not checked out); using the whole cast"
+    return sorted(ALL_IDS), "whole cast"
+
+
+def prompt_summary(ids: list[str] | set[str] | None = None) -> str:
+    """Cast description for the story writer (only `ids` when given)."""
+    keep = set(ids) if ids is not None else ALL_IDS
     lines = [f"- {c['id']}: {c['name']} (age {c['age']}, {c['role']}). {c['personality']}"
-             for c in CAST["characters"]]
-    lines.append(f"- {PET['id']}: {PET['name']}, {PET['role']}. {PET['personality']}")
+             for c in CAST["characters"] if c["id"] in keep]
+    if PET["id"] in keep:
+        lines.append(f"- {PET['id']}: {PET['name']}, {PET['role']}. {PET['personality']}")
     return "\n".join(lines)

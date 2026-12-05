@@ -296,3 +296,62 @@ class TestPhysicsMotion(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAssetCast(unittest.TestCase):
+    """Stories cast only characters whose 3D models are in the library."""
+
+    def _solo(self, cid):
+        story = load_story_file(Path(__file__).resolve().parent.parent / "config" / "sample_story.json")
+        story["characters"] = [{"id": cid}]
+        for scene in story["scenes"]:
+            for shot in scene["shots"]:
+                shot["actions"] = [dict(a, character=cid) for a in shot.get("actions", [])
+                                   if a.get("character") == cid or a.get("action") in ("talk", "idle", "look", "wave")]
+            for line in scene.get("dialogue", []):
+                line["speaker"] = cid
+        return story
+
+    def test_pool_is_models_on_disk(self):
+        import cast
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(cast.model_ids(td), [])
+            pool, why = cast.story_pool("models", td)
+            self.assertEqual(set(pool), cast.ALL_IDS)       # nothing there: whole cast, with a warning
+            self.assertIn("WARNING", why)
+            cid, rel = next(iter(cast.MODELS.items()))
+            (Path(td) / rel).parent.mkdir(parents=True)
+            (Path(td) / rel).write_bytes(b"x")
+            pool, why = cast.story_pool("models", td)
+            self.assertEqual(pool, [cid])
+            self.assertEqual(set(cast.story_pool("all", td)[0]), cast.ALL_IDS)
+
+    def test_writer_sees_only_the_pool(self):
+        import cast, groq_story
+        cid = next(iter(cast.MODELS))
+        others = cast.HUMAN_IDS - {cid}
+        msgs = groq_story._messages("comedy", 60, {}, [], None, pool=[cid])
+        system = msgs[0]["content"]
+        self.assertIn("solo story", system)
+        for o in others:
+            self.assertNotIn(f"- {o}:", system)
+        two = sorted(cast.HUMAN_IDS)[:2]
+        self.assertIn("YOU choose", groq_story._messages("comedy", 60, {}, [], None, pool=two)[0]["content"])
+
+    def test_story_outside_pool_is_rejected(self):
+        story = load_story_file(Path(__file__).resolve().parent.parent / "config" / "sample_story.json")
+        ids = [c["id"] for c in story["characters"]]
+        with self.assertRaises(StoryValidationError):
+            validate_story(json.loads(json.dumps(story)), allowed=ids[:1])
+        validate_story(json.loads(json.dumps(story)), allowed=ids)
+
+    def test_solo_model_story_plans_and_obeys_physics(self):
+        import cast
+        from main import physics_check
+        cid = next(iter(cast.MODELS))
+        story = validate_story(self._solo(cid), allowed=[cid])
+        plan = build_render_plan(story, target_duration=60.0)
+        timeline = {"timeline": [{"speaker": cid, "start": float(l["start"]), "duration": 2.0}
+                                 for sc in story["scenes"] for l in sc.get("dialogue", [])]}
+        report = physics_check(plan, timeline)
+        self.assertTrue(report["passed"], report["violations"])

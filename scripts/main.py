@@ -132,6 +132,12 @@ def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
     shutil.rmtree(work_dir / "frames", ignore_errors=True)
     (work_dir / "render_progress.json").unlink(missing_ok=True)
 
+    # The story may only cast characters whose 3D models are in the library (the user's assets).
+    pool, pool_reason = series_cast.story_pool(str(settings.get("story", {}).get("cast", "models")))
+    log("cast", pool_reason)
+    catalog["characters"] = pool
+    write_json({"pool": pool, "reason": pool_reason}, work_dir / "cast_pool.json")
+
     duration_seconds = 60  # every production is a 60-second Short
     generated = not (args.story_file or args.sample_story)
     attempts = 3 if generated else 1
@@ -151,7 +157,9 @@ def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
         else:
             log("story", f"Generating {story_genre} 3D story with Groq (attempt {attempt}/{attempts})")
             story = generate_story(genre=story_genre, duration_seconds=duration_seconds, catalog=catalog,
-                                   settings=settings, avoid_titles=_load_history(work_dir), rl_guidance=rl_guidance)
+                                   settings=settings, avoid_titles=_load_history(work_dir), rl_guidance=rl_guidance,
+                                   pool=pool)
+            log("cast", "Groq cast: " + ", ".join(c["id"] for c in story["characters"]))
         write_json(story, work_dir / "story.json")
 
         log("plan", "Building 3D shot plan")

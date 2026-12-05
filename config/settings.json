@@ -62,5 +62,9 @@
     "server_url_env": "COMFYUI_URL",
     "checkpoint_env": "COMFYUI_CHECKPOINT",
     "note": "Optional reference-image generation only; output stays REFERENCE_GENERATED until 3D conversion, rigging and QC pass. Needs a GPU-backed ComfyUI server for practical speed."
+  },
+  "story": {
+    "cast": "models",
+    "_cast_help": "\"models\": stories cast only characters whose 3D model is in the private library (falls back to the whole cast if none is there); \"all\": the whole cast"
   }
 }

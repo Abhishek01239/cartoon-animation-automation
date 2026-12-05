@@ -31,7 +31,8 @@ def _require(cond: bool, msg: str) -> None:
     if not cond:
         raise StoryValidationError(msg)
 
-def validate_story(story: dict[str, Any]) -> dict[str, Any]:
+def validate_story(story: dict[str, Any], allowed: set[str] | list[str] | None = None) -> dict[str, Any]:
+    """Check a story; `allowed` limits the characters (e.g. to those with 3D models)."""
     for field in ("title", "genre", "characters", "scenes", "duration_seconds"):
         _require(field in story, f"story missing {field}")
     _require(story["genre"] in GENRES, f"genre must be one of {sorted(GENRES)}")
@@ -40,8 +41,8 @@ def validate_story(story: dict[str, Any]) -> dict[str, Any]:
     human_ids = set()
     for c in story["characters"]:
         cid = str(c.get("id") or "")
-        _require(cid in CHARACTER_IDS,
-                 f"character {cid!r} is not in the series cast; use only {sorted(CHARACTER_IDS)}")
+        pool = set(allowed) if allowed is not None else CHARACTER_IDS
+        _require(cid in pool, f"character {cid!r} is not available; use only {sorted(pool)}")
         # The cast's look, name and voice are fixed: whatever the writer sent is replaced.
         c.pop("spec", None)
         if cid in series_cast.CHARACTERS:
