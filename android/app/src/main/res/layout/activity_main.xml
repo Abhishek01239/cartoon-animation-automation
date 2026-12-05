@@ -30,9 +30,9 @@
             android:layout_width="wrap_content" android:layout_height="wrap_content"/>
         <Spinner android:id="@+id/target" android:layout_marginTop="6dp"
             android:layout_width="match_parent" android:layout_height="48dp"/>
-        <EditText android:id="@+id/name" android:hint="Name (e.g. Tom)" android:inputType="textPersonName|textCapWords"
+        <EditText android:id="@+id/name" android:hint="Name (optional: chosen from the model)" android:inputType="textPersonName|textCapWords"
             android:layout_width="match_parent" android:layout_height="wrap_content"/>
-        <EditText android:id="@+id/role" android:hint="Role (e.g. Leo's best friend from school)" android:inputType="textCapSentences"
+        <EditText android:id="@+id/role" android:hint="Role (optional: chosen from the model)" android:inputType="textCapSentences"
             android:layout_width="match_parent" android:layout_height="wrap_content"/>
         <EditText android:id="@+id/personality" android:hint="Personality (optional)" android:inputType="textCapSentences|textMultiLine"
             android:layout_width="match_parent" android:layout_height="wrap_content"/>

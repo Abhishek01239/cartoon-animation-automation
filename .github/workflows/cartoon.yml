@@ -95,6 +95,22 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq blender ffmpeg xvfb libegl1 libgl1 libglx-mesa0 libgl1-mesa-dri python3-numpy python3-requests
           python3 -m pip install --quiet -r requirements.txt || python3 -m pip install --quiet --break-system-packages -r requirements.txt || echo "::warning::pip install failed; voices will fall back"
 
+      # New characters added without a name/role get one that fits how their model looks
+      # (Groq looks at the 4-view check sheet). Saved at once so the name never changes.
+      - name: Cast new characters from their models
+        if: env.HAS_ASSETS_TOKEN == 'true'
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          python3 scripts/character_profile.py
+          if ! git diff --quiet config/cast.json; then
+            git config user.name "cartoon-automation"
+            git config user.email "automation@users.noreply.github.com"
+            git add config/cast.json
+            git commit -q -m "Cast: name and role for new characters, chosen from their models"
+            for i in 1 2 3 4; do git pull --rebase -q && git push -q && break; sleep $((i * 5)); done
+          fi
+
       - name: Build 3D cartoon (resumable)
         id: pipeline
         env:

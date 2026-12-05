@@ -355,3 +355,52 @@ class TestAssetCast(unittest.TestCase):
                                  for sc in story["scenes"] for l in sc.get("dialogue", [])]}
         report = physics_check(plan, timeline)
         self.assertTrue(report["passed"], report["violations"])
+
+
+class TestCharacterProfile(unittest.TestCase):
+    """New characters get a name/role from their model; named ones are never touched."""
+
+    def test_only_placeholders_are_profiled(self):
+        import character_profile as cp
+        self.assertTrue(cp.needs_profile({"id": "cool_kid", "name": "Cool Kid", "role": cp.PLACEHOLDER_ROLE}))
+        self.assertFalse(cp.needs_profile({"id": "cool_kid", "name": "Sam", "role": cp.PLACEHOLDER_ROLE}))
+        self.assertFalse(cp.needs_profile({"id": "x", "name": "X", "role": cp.PLACEHOLDER_ROLE, "profiled_from": "m"}))
+        for c in json.loads(cp.CAST_PATH.read_text())["characters"]:
+            self.assertFalse(cp.needs_profile(c), c["id"])
+
+    def test_profile_is_saved_and_cleaned(self):
+        import character_profile as cp
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            cast = json.loads(cp.CAST_PATH.read_text())
+            new = {"id": "boy", "name": "Boy", "age": 9, "role": cp.PLACEHOLDER_ROLE, "personality": "p",
+                   "voice": "boy", "start": [-4, 0.9],
+                   "look": dict(cast["characters"][0]["look"], model="private_assets/Characters/boy/boy.blend")}
+            cast["characters"].append(new)
+            (td / "cast.json").write_text(json.dumps(cast))
+            (td / "private_assets/Characters/boy").mkdir(parents=True)
+            (td / "private_assets/Characters/boy/boy.blend").write_bytes(b"x")
+            (td / "private_assets/Characters/boy/boy_report.json").write_text(json.dumps(
+                {"source": "cartoon Young Boy.blend", "pipeline": "rigged", "face": "shapekeys",
+                 "checks": {"rig_height": 1.595, "parts": 9, "face_channels": ["jaw"]}}))
+            seen = {}
+            def fake_ask(facts, sheet, c):
+                seen["facts"] = facts
+                taken = cast["characters"][0]["name"]
+                return {"name": taken, "age": 200, "role": "Leo's classmate who builds robots",
+                        "personality": "Inventive and a bit shy.", "voice": "robot", "height_m": 5, "_from": "test"}
+            old = (cp.CAST_PATH, cp.PRIVATE, cp.ask)
+            cp.CAST_PATH, cp.PRIVATE, cp.ask = td / "cast.json", td / "private_assets", fake_ask
+            try:
+                cp.main()
+            finally:
+                cp.CAST_PATH, cp.PRIVATE, cp.ask = old
+            out = next(c for c in json.loads((td / "cast.json").read_text())["characters"] if c["id"] == "boy")
+            self.assertEqual(seen["facts"]["uploaded_file_name"], "cartoon Young Boy.blend")
+            self.assertEqual(out["role"], "Leo's classmate who builds robots")
+            self.assertEqual(out["name"], "Boy")              # a taken name is refused
+            self.assertEqual(out["age"], 90)                  # clamped
+            self.assertIn(out["voice"], cp.VOICES)
+            self.assertLessEqual(out["look"]["height"], 1.95)
+            self.assertTrue(out["profiled_from"])
+            self.assertFalse(cp.needs_profile(out))          # never re-profiled
