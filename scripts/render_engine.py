@@ -27,6 +27,27 @@ def _existing_frames(frames_dir: Path) -> set[int]:
             pass
     return found
 
+def _is_complete_jpeg(path: Path) -> bool:
+    """A frame written fully ends with the JPEG end-of-image marker (FF D9)."""
+    try:
+        size = path.stat().st_size
+        if size < 4:
+            return False
+        with path.open("rb") as f:
+            f.seek(-2, os.SEEK_END)
+            return f.read(2) == b"\xff\xd9"
+    except OSError:
+        return False
+
+def remove_partial_frames(frames_dir: Path) -> list[str]:
+    """Delete frames cut off when a job was killed mid-write, so they are rendered again."""
+    removed = []
+    for f in frames_dir.glob("frame_*.jpg"):
+        if not _is_complete_jpeg(f):
+            f.unlink(missing_ok=True)
+            removed.append(f.name)
+    return removed
+
 def _missing_ranges(existing: set[int], total: int) -> list[tuple[int, int]]:
     ranges = []
     start = None
@@ -98,6 +119,9 @@ def render_frames(plan_path: Path | str, *, work_dir: Path | str, retries: int =
         # Every frame matters: complete only when no frame is missing.
         return not _missing_ranges(_existing_frames(frames_dir), total)
 
+    removed = remove_partial_frames(frames_dir)
+    if removed:
+        print(f"[render] removed {len(removed)} partial frame(s) to re-render: {removed[:5]}", flush=True)
     existing = _existing_frames(frames_dir)
     _write_progress(work_dir, len(existing), total, is_complete())
     if is_complete():

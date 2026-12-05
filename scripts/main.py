@@ -7,7 +7,7 @@ with RL Analytics feedback. The 2D sprite pipeline was fully replaced by this
 3D system; no 2D rendering path remains.
 """
 from __future__ import annotations
-import argparse, json, os, sys
+import argparse, json, os, shutil, sys
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +20,7 @@ from cloudinary_upload import upload_video
 from dialogue_engine import load_voice_profiles, synthesize_line
 from groq_story import generate_story, load_story_file
 from lip_sync import probe_duration
-from quality_control import run_qc, write_report
+from quality_control import dialogue_overflow, run_qc, write_report
 from render_engine import IncompleteRender, render_all, render_frames
 from rl_feedback import guidance_and_genre, record_upload, refresh_from_analytics, rl_settings
 from scene_planner import build_render_plan, load_json, write_json
@@ -100,32 +100,53 @@ def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
     if catalog.get("errors"):
         raise RuntimeError("3D asset registry has errors: " + "; ".join(catalog["errors"]))
 
+    # A fresh prepare means a new story: drop leftovers from an older video so
+    # --resume can never mix its frames or audio timeline into this one.
+    (work_dir / "audio_timeline.json").unlink(missing_ok=True)
+    shutil.rmtree(work_dir / "frames", ignore_errors=True)
+    (work_dir / "render_progress.json").unlink(missing_ok=True)
+
     duration_seconds = 60  # every production is a 60-second Short
-    if args.story_file:
-        log("story", f"Loading story file {args.story_file}")
-        story = load_story_file(_path(args.story_file))
-    elif args.sample_story:
-        log("story", "Loading sample 3D story for a local smoke test")
-        story = load_story_file(PROJECT_ROOT / "config" / "sample_story.json")
-    else:
-        rl_guidance = None
-        story_genre = args.genre
-        if rl_settings(settings)["enabled"] and not args.no_rl:
-            rl_guidance, story_genre, rl_refresh = guidance_and_genre(settings, requested_genre=args.genre)
-            log("rl", f"Analytics refresh: {rl_refresh}; story genre: {story_genre}")
-            write_json({"refresh": rl_refresh, "genre": story_genre, "guidance": rl_guidance}, work_dir / "rl_guidance.json")
-        log("story", f"Generating {story_genre} 3D story with Groq")
-        story = generate_story(genre=story_genre, duration_seconds=duration_seconds, catalog=catalog,
-                               settings=settings, avoid_titles=_load_history(work_dir), rl_guidance=rl_guidance)
+    generated = not (args.story_file or args.sample_story)
+    attempts = 3 if generated else 1
+    rl_guidance = None
+    story_genre = args.genre
+    if generated and rl_settings(settings)["enabled"] and not args.no_rl:
+        rl_guidance, story_genre, rl_refresh = guidance_and_genre(settings, requested_genre=args.genre)
+        log("rl", f"Analytics refresh: {rl_refresh}; story genre: {story_genre}")
+        write_json({"refresh": rl_refresh, "genre": story_genre, "guidance": rl_guidance}, work_dir / "rl_guidance.json")
+    for attempt in range(1, attempts + 1):
+        if args.story_file:
+            log("story", f"Loading story file {args.story_file}")
+            story = load_story_file(_path(args.story_file))
+        elif args.sample_story:
+            log("story", "Loading sample 3D story for a local smoke test")
+            story = load_story_file(PROJECT_ROOT / "config" / "sample_story.json")
+        else:
+            log("story", f"Generating {story_genre} 3D story with Groq (attempt {attempt}/{attempts})")
+            story = generate_story(genre=story_genre, duration_seconds=duration_seconds, catalog=catalog,
+                                   settings=settings, avoid_titles=_load_history(work_dir), rl_guidance=rl_guidance)
+        write_json(story, work_dir / "story.json")
+
+        log("plan", "Building 3D shot plan")
+        plan = build_render_plan(story, catalog, settings, target_duration=float(duration_seconds))
+        write_json(plan, work_dir / "plan.json")
+
+        log("dialogue", "Generating character voices")
+        audio_timeline = build_dialogue_timeline(story, work_dir)
+        # Catch dialogue that runs past the end now, before hours of rendering, not in final QC.
+        overflow = dialogue_overflow(audio_timeline, float(plan["duration_seconds"]))
+        if not overflow:
+            break
+        message = f"Dialogue runs {overflow}s past the {plan['duration_seconds']}s video"
+        if attempt < attempts:
+            log("dialogue", f"{message}; generating a new story")
+            continue
+        if generated:
+            raise RuntimeError(f"{message} after {attempts} stories; not rendering")
+        log("dialogue", f"WARNING: {message}; final QC will fail unless the story is shortened")
+    if generated:
         _append_history(work_dir, story)
-    write_json(story, work_dir / "story.json")
-
-    log("plan", "Building 3D shot plan")
-    plan = build_render_plan(story, catalog, settings, target_duration=float(duration_seconds))
-    write_json(plan, work_dir / "plan.json")
-
-    log("dialogue", "Generating character voices")
-    audio_timeline = build_dialogue_timeline(story, work_dir)
     log("audio", "Preparing music and sound effects")
     audio_manifest = prepare_audio(plan, work_dir=work_dir, settings=settings, allow_download=not args.no_download_audio)
     audio_timeline["music"] = audio_manifest["music"]
@@ -151,7 +172,7 @@ def combine_and_qc(args, settings, work_dir: Path, prepared: dict | None = None)
     make_thumbnail(plan, work_dir / "frames", Path(final_video).with_name("thumbnail.jpg"))
 
     log("qc", "Running quality checks")
-    report = run_qc(plan, final_video=final_video)
+    report = run_qc(plan, final_video=final_video, audio_timeline=audio_timeline)
     report["title"] = plan.get("title"); report["genre"] = plan.get("genre")
     write_report(report, output_dir / "production_report.json", output_dir / "production_report.md")
     write_report(report, work_dir / "production_report.json", work_dir / "production_report.md")

@@ -6,6 +6,10 @@ from asset_manager import scan_library
 from groq_story import load_story_file
 from render_engine import _missing_ranges, render_frames
 from comfyui_refs import build_workflow
+from render_engine import remove_partial_frames
+from quality_control import dialogue_overflow, run_qc
+from video_editor import build_captions_ass
+import shutil, subprocess, tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -28,7 +32,7 @@ class Test3DPipeline(unittest.TestCase):
             plan = {"duration_seconds": 1, "video": {"fps": 30, "width": 1600, "height": 900}}
             (work / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
             for i in range(1, 32):
-                (work / "frames" / f"frame_{i:04d}.jpg").write_bytes(b"x")
+                (work / "frames" / f"frame_{i:04d}.jpg").write_bytes(b"\xff\xd8jpeg\xff\xd9")
             out = render_frames(work / "plan.json", work_dir=work)
             self.assertEqual(out, work / "frames")
             progress = json.loads((work / "render_progress.json").read_text(encoding="utf-8"))
@@ -89,6 +93,64 @@ class Test3DPipeline(unittest.TestCase):
     def test_no_2d_renderer_modules(self):
         self.assertFalse((ROOT / "scripts" / "sprite_extractor.py").exists())
         self.assertFalse((ROOT / "scripts" / "generate_starter_assets.py").exists())
+
+    def test_partial_frames_removed(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "frame_0001.jpg").write_bytes(b"\xff\xd8ok\xff\xd9")
+            (d / "frame_0002.jpg").write_bytes(b"\xff\xd8cut-off")
+            (d / "frame_0003.jpg").write_bytes(b"")
+            self.assertEqual(sorted(remove_partial_frames(d)), ["frame_0002.jpg", "frame_0003.jpg"])
+            self.assertTrue((d / "frame_0001.jpg").exists())
+
+    def test_dialogue_overflow(self):
+        fits = {"timeline": [{"start": 50.0, "duration": 9.0}]}
+        late = {"timeline": [{"start": 55.0, "duration": 7.0}]}
+        self.assertEqual(dialogue_overflow(fits, 60.0), 0.0)
+        self.assertAlmostEqual(dialogue_overflow(late, 60.0), 2.3)
+        self.assertEqual(dialogue_overflow(None, 60.0), 0.0)
+
+    def test_plan_carries_loudness_target(self):
+        plan = build_render_plan(self.story, settings={"video": {"fps": 30, "target_loudness_lufs": -14}})
+        self.assertEqual(plan["video"]["target_loudness_lufs"], -14.0)
+
+    def test_captions_escape_braces(self):
+        plan = {"title": "The {Big} Day", "story": {"characters": [{"id": "a", "name": "Ann"}]}}
+        ass = build_captions_ass(plan, {"timeline": [{"speaker": "a", "text": "hi {x}", "start": 1, "duration": 1}]}, 1080, 1920)
+        self.assertIn("The Big Day", ass)
+        self.assertIn("Ann: hi x", ass)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
+    def test_qc_flags_silent_and_static_video(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "v.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=108x192:d=6:r=30",
+                            "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", "6",
+                            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(out)], check=True)
+            plan = {"duration_seconds": 6, "video": {"fps": 30, "output_width": 108, "output_height": 192}}
+            report = run_qc(plan, final_video=out, audio_timeline={"timeline": []})
+            self.assertTrue(report["resolution_ok"])
+            self.assertTrue(report["duration_ok"])
+            self.assertFalse(report["motion_ok"])
+            self.assertFalse(report["audio_ok"])
+            self.assertFalse(report["passed"])
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
+    def test_combine_then_qc_passes_good_video(self):
+        from video_editor import combine
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td); frames = work / "frames"; frames.mkdir()
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=90x160:r=30:d=6.04",
+                            "-q:v", "3", str(frames / "frame_%04d.jpg")], check=True)
+            music, line = work / "music.wav", work / "line.wav"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=220:d=6", str(music)], check=True)
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=2", str(line)], check=True)
+            plan = {"title": "Test", "duration_seconds": 6, "story": {"characters": []},
+                    "video": {"fps": 30, "output_width": 108, "output_height": 192, "target_loudness_lufs": -16}}
+            timeline = {"timeline": [{"speaker": "a", "text": "hello", "start": 1.0, "duration": 2.0, "file": str(line)}]}
+            out = combine(plan, timeline, music, frames, work / "out" / "v.mp4")
+            report = run_qc(plan, final_video=out, audio_timeline=timeline)
+            self.assertTrue(report["passed"], report)
 
 if __name__ == "__main__":
     unittest.main()

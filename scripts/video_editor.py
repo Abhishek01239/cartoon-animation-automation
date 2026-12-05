@@ -71,7 +71,10 @@ def combine(plan: dict[str, Any], audio_timeline: dict[str, Any], music_path: st
         ms = int(float(line["start"]) * 1000)
         filters.append(f"[{i}:a]adelay={ms}|{ms},volume=1.7[l{i}]")
         labels.append(f"[l{i}]")
-    filters.append("".join(labels) + f"amix=inputs={len(labels)}:normalize=0,alimiter=limit=0.95[a]")
+    lufs = float(video.get("target_loudness_lufs", -16.0))
+    # Normalise to the YouTube-friendly loudness target, then limit peaks.
+    filters.append("".join(labels) + f"amix=inputs={len(labels)}:normalize=0,"
+                   f"loudnorm=I={lufs}:TP=-1.5:LRA=11,alimiter=limit=0.95[a]")
     out = Path(output_path); out.parent.mkdir(parents=True, exist_ok=True)
     captions = out.parent / "captions.ass"
     captions.write_text(build_captions_ass(plan, audio_timeline, out_w, out_h), encoding="utf-8")
@@ -80,7 +83,7 @@ def combine(plan: dict[str, Any], audio_timeline: dict[str, Any], music_path: st
            "-map", "0:v", "-map", "[a]",
            "-vf", vf,
            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "19", "-preset", "medium",
-           "-r", str(fps), "-c:a", "aac", "-b:a", "160k", "-t", str(duration),
+           "-r", str(fps), "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-t", str(duration),
            "-movflags", "+faststart", str(out)]
     try:
         subprocess.run(cmd, check=True)
