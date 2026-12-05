@@ -1,1 +1,64 @@
-[]
+[
+  {
+    "attributes": {
+      "action": [
+        "walk",
+        "idle",
+        "point",
+        "pick_up"
+      ],
+      "background": [
+        "sunny_park",
+        "forest"
+      ],
+      "background_category": [
+        "outdoor"
+      ],
+      "character": [
+        "lina",
+        "jasper",
+        "nina"
+      ],
+      "character_category": [
+        "human"
+      ],
+      "duration_bucket": [
+        "short_1m"
+      ],
+      "expression": [
+        "neutral"
+      ],
+      "first_action": [
+        "walk",
+        "idle",
+        "point"
+      ],
+      "first_background_category": [
+        "outdoor"
+      ],
+      "first_expression": [
+        "neutral"
+      ],
+      "genre": [
+        "adventure"
+      ],
+      "music_mood": [
+        "adventure"
+      ],
+      "scene_count_bucket": [
+        "few_scenes"
+      ],
+      "voice_profile": [
+        "boy"
+      ]
+    },
+    "metrics": null,
+    "privacy_status": "public",
+    "published_at": "2026-12-05T00:35:45.181213Z",
+    "reward": null,
+    "scored": false,
+    "title": "The Secret Map Adventure #Shorts",
+    "url": "https://youtu.be/p7Bqe6nh77w",
+    "video_id": "p7Bqe6nh77w"
+  }
+]
