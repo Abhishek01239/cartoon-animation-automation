@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       character_id:
-        description: "Character id (existing: leo, ruby, maya, grandpa_joe — or a new name)"
+        description: "Character id (an existing one gets the new model, or a new name)"
         required: true
       asset_id:
         description: "Release asset id of the upload in the private assets repo (set by the app)"
@@ -22,7 +22,7 @@ on:
         required: false
         default: ""
       role:
-        description: "Role in the stories, e.g. Leo's best friend"
+        description: "Role in the stories, e.g. the new kid next door"
         required: false
         default: ""
       personality:

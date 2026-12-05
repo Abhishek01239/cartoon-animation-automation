@@ -1051,7 +1051,7 @@ def main():
         clouds = load_library_background(env_name)
     else:
         clouds = ENVIRONMENT_BUILDERS.get(env_name, build_park_scenery)()
-    prop_name = "golden_key"; with_chest = False; picker = next(iter(CHARACTERS))
+    prop_name = "golden_key"; with_chest = False; picker = next(iter(chars), None)
     for shot in shots:
         for action in shot.get("actions", []):
             if action.get("action") == "pick_up":

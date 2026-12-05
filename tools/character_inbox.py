@@ -3,8 +3,8 @@
 
 Used by the "Add character" workflow (started by the Cartoon Studio app or by hand):
 
-    python3 tools/character_inbox.py --file upload.zip --id ruby
-    python3 tools/character_inbox.py --release-asset 123456 --id tom --name Tom --role "Leo's best friend"
+    python3 tools/character_inbox.py --file upload.zip --id tom
+    python3 tools/character_inbox.py --release-asset 123456 --id tom --name Tom --role "the new kid next door"
 
 Steps: download -> unpack -> pick the best model file -> tools/auto_character.py in Blender
 (rig, face, materials, checks, check sheet) -> add / update the character in config/cast.json.
@@ -14,7 +14,7 @@ the PRIVATE assets repo (ASSETS_REPO, read with ASSETS_TOKEN), and the finished 
 and report are written to private_assets/Characters/<id>/ (a checkout of that private repo, which
 the workflow commits). This repo only gets the cast entry (name, role, voice) and registry line.
 
-An id that is already in the cast (leo, ruby, maya, grandpa_joe) gets the new model; a new id
+An id that is already in the cast (any id already in config/cast.json) gets the new model; a new id
 becomes a new recurring character, so the story writer starts using them in new episodes.
 """
 from __future__ import annotations
@@ -30,6 +30,10 @@ MODEL_EXT = [".blend", ".glb", ".gltf", ".fbx", ".obj", ".dae"]       # preferre
 ARCHIVE_EXT = (".zip", ".rar", ".7z", ".tar", ".gz", ".tgz")
 ASSETS_REPO = os.environ.get("ASSETS_REPO", "abhishek01239/cartoon-private-assets")
 VOICES = ["boy", "girl", "girl2", "elder", "narrator", "villain", "monster", "ghost", "animal"]
+# Look settings for the first character of an empty cast (the model supplies the real look).
+DEFAULT_LOOK = {"height": 1.4, "skin": [0.96, 0.74, 0.6], "hair": [0.32, 0.18, 0.08], "hair_style": "messy",
+                "top": [0.96, 0.46, 0.12], "bottom": [0.18, 0.3, 0.62], "shoes": [0.95, 0.95, 0.95],
+                "eyes": [0.3, 0.2, 0.1], "accessories": []}
 
 
 def log(msg):
@@ -161,11 +165,11 @@ def update_cast(cid: str, report: dict, meta: dict) -> str:
     model = f"private_assets/Characters/{cid}/{cid}.blend"
     rig_h = float(report["checks"]["rig_height"])
     if entry is None:
-        used = [tuple(c["start"]) for c in chars] + [tuple(cast["pet"]["start"])]
+        used = [tuple(c["start"]) for c in chars] + ([tuple(cast["pet"]["start"])] if cast.get("pet") else [])
         spots = [(-4.0, 0.9), (-5.2, -0.8), (-7.4, 0.5), (-2.6, -0.4), (-8.2, -0.3), (-3.6, 1.2), (-7.0, 1.1)]
         start = next((s for s in spots if all(abs(s[0] - u[0]) + abs(s[1] - u[1]) > 0.8 for u in used)),
                      (-6.0 - 0.5 * len(chars), 0.8))
-        template = next((c for c in chars if c["voice"] == meta.get("voice")), chars[0])
+        template = next((c for c in chars if c["voice"] == meta.get("voice")), chars[0] if chars else {"look": DEFAULT_LOOK})
         entry = {
             "id": cid,
             "name": meta.get("name") or cid.replace("_", " ").title(),

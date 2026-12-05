@@ -20,7 +20,7 @@ import base64, json, os, re, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CAST_PATH = ROOT / "config" / "cast.json"
+CAST_PATH = Path(os.environ.get("CAST_FILE") or ROOT / "config" / "cast.json")
 PRIVATE = Path(os.environ.get("PRIVATE_ASSETS_DIR", ROOT / "private_assets"))
 ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 VISION_MODELS = ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"]

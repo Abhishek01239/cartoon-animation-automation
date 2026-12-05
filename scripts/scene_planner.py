@@ -60,7 +60,7 @@ def validate_story(story: dict[str, Any], allowed: set[str] | list[str] | None =
         if cid in series_cast.CHARACTERS:
             c["name"] = series_cast.CHARACTERS[cid]["name"]
             human_ids.add(cid)
-        else:
+        elif series_cast.PET:
             c["name"] = series_cast.PET["name"]
     duration = float(story["duration_seconds"])
     _require(duration >= 15, "duration_seconds must be at least 15")

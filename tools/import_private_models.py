@@ -9,8 +9,7 @@ Put models straight into the PRIVATE assets repo (GitHub web: Add file > Upload 
 
 Each item is one asset: a model file (.blend .glb .gltf .fbx .obj .dae), an archive (zip / rar /
 7z / tar) or a folder (e.g. an .obj with its textures). Items directly in Inbox/ count as
-characters. A character named like a cast id (leo, ruby, maya, grandpa_joe) gets that
-character's new model.
+characters. A character named like an existing cast id gets that character's new model.
 
 Characters go through the unchanged build of the Add character workflow (tools/character_inbox.py
 and tools/auto_character.py). Props and backgrounds go through tools/auto_asset.py. Finished

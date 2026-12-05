@@ -1,5 +1,7 @@
 import json, os, subprocess, sys, unittest
 from pathlib import Path
+# The real cast starts empty (characters come from uploaded models): tests use a fixed test cast.
+os.environ["CAST_FILE"] = str(Path(__file__).resolve().parent / "fixtures" / "cast.json")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from scene_planner import validate_story, build_render_plan, StoryValidationError
 from asset_manager import scan_library
@@ -15,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class Test3DPipeline(unittest.TestCase):
     def setUp(self):
-        self.story = load_story_file(ROOT / "config" / "sample_story.json")
+        self.story = load_story_file(ROOT / "tests" / "fixtures" / "sample_story.json")
 
     def test_sample_story_valid(self):
         validate_story(self.story)
@@ -62,7 +64,7 @@ class Test3DPipeline(unittest.TestCase):
         story["characters"][0]["name"] = "Somebody Else"
         story["characters"][0]["spec"] = {"top": [0, 0, 0]}
         out = validate_story(story)
-        self.assertEqual(out["characters"][0]["name"], "Leo")
+        self.assertEqual(out["characters"][0]["name"], "Ben")
         self.assertNotIn("spec", out["characters"][0])
 
     def test_no_model_assets_in_public_repo(self):
@@ -83,7 +85,7 @@ class Test3DPipeline(unittest.TestCase):
         for cid, c in cast.CHARACTERS.items():
             self.assertIn(c["voice"], voices, cid)
             self.assertTrue(1.0 <= c["look"]["height"] <= 2.1)
-        registry = scan_library()
+        registry = scan_library(ROOT / "tests" / "fixtures" / "registry.json")
         self.assertEqual(set(registry["characters"]), cast.ALL_IDS)
 
     def test_plan_has_cameras_and_shots(self):
@@ -95,16 +97,16 @@ class Test3DPipeline(unittest.TestCase):
         self.assertEqual(plan["video"]["output_width"], 1920)
 
     def test_registry_ready(self):
-        catalog = scan_library()
+        catalog = scan_library(ROOT / "tests" / "fixtures" / "registry.json")
         self.assertEqual(catalog["errors"], [])
-        self.assertIn("leo", catalog["characters"])
-        self.assertIn("grandpa_joe", catalog["characters"])
+        self.assertIn("ben", catalog["characters"])
+        self.assertIn("grandpa_bob", catalog["characters"])
         self.assertIn("dog", catalog["characters"])
         self.assertIn("sunny_park", catalog["environments"])
         self.assertIn("schoolyard", catalog["environments"])
 
     def test_catalog_story_valid(self):
-        story = load_story_file(ROOT / "config" / "catalog_story.json")
+        story = load_story_file(ROOT / "tests" / "fixtures" / "catalog_story.json")
         plan = build_render_plan(story, settings={"video": {"fps": 30}})
         self.assertEqual(plan["story"]["scenes"][0]["environment"], "schoolyard")
 
@@ -220,7 +222,7 @@ class TestPhysicsMotion(unittest.TestCase):
 
     def test_sample_story_passes_physics_check(self):
         import main
-        story = load_story_file(ROOT / "config" / "sample_story.json")
+        story = load_story_file(ROOT / "tests" / "fixtures" / "sample_story.json")
         plan = build_render_plan(story, settings={"video": {"fps": 30}}, target_duration=60.0)
         audio = {"timeline": [{"speaker": l["speaker"], "start": l["start"], "duration": 2.5}
                               for sc in plan["story"]["scenes"] for l in sc.get("dialogue", [])]}
@@ -233,7 +235,7 @@ class TestPhysicsMotion(unittest.TestCase):
         from scene_planner import START_POSITIONS
         for seed in range(12):
             r = random.Random(seed)
-            ids = r.sample(["leo", "ruby", "maya", "grandpa_joe"], r.randint(2, 4))
+            ids = r.sample(["ben", "zoe", "mia", "grandpa_bob"], r.randint(2, 4))
             shots, t = [], 0.0
             while t < 60:
                 d = min(60 - t, r.uniform(4, 12)); acts = []
@@ -263,7 +265,7 @@ class TestPhysicsMotion(unittest.TestCase):
         code = ("import sys, json; sys.path.insert(0, 'scripts'); import main\n"
                 "from scene_planner import build_render_plan; from groq_story import load_story_file\n"
                 "import physics_motion as pm, cast\n"
-                "story = load_story_file('config/sample_story.json')\n"
+                "story = load_story_file('tests/fixtures/sample_story.json')\n"
                 "plan = build_render_plan(story, settings={'video': {'fps': 30}}, target_duration=60.0)\n"
                 "ids = [c['id'] for c in story['characters'] if c['id'] != 'dog']\n"
                 "ch = pm.choreograph(story, plan['shots'], {'timeline': []}, {c: cast.scale_of(c) for c in ids},"
@@ -279,9 +281,9 @@ class TestPhysicsMotion(unittest.TestCase):
 
     def test_face_animation_is_smooth_and_natural(self):
         from face_motion import FacePlan
-        lines = [{"start": 2.0, "duration": 2.0, "text": "Hello there Biscuit", "emotion": "surprised"}]
-        fp = FacePlan("leo", [(2.0, "surprised"), (6.0, "sad")], lines, 12.0)
-        self.assertEqual(fp.blinks, FacePlan("leo", [(2.0, "surprised"), (6.0, "sad")], lines, 12.0).blinks)
+        lines = [{"start": 2.0, "duration": 2.0, "text": "Hello there Pepper", "emotion": "surprised"}]
+        fp = FacePlan("ben", [(2.0, "surprised"), (6.0, "sad")], lines, 12.0)
+        self.assertEqual(fp.blinks, FacePlan("ben", [(2.0, "surprised"), (6.0, "sad")], lines, 12.0).blinks)
         self.assertGreaterEqual(len(fp.blinks), 2)
         b = fp.blinks[0]
         self.assertLess(fp.sample(b)["eye"], 0.3)                     # shut at the blink...
@@ -302,7 +304,7 @@ class TestAssetCast(unittest.TestCase):
     """Stories cast only characters whose 3D models are in the library."""
 
     def _solo(self, cid):
-        story = load_story_file(Path(__file__).resolve().parent.parent / "config" / "sample_story.json")
+        story = load_story_file(Path(__file__).resolve().parent / "fixtures" / "sample_story.json")
         story["characters"] = [{"id": cid}]
         for scene in story["scenes"]:
             for shot in scene["shots"]:
@@ -326,6 +328,21 @@ class TestAssetCast(unittest.TestCase):
             self.assertEqual(pool, [cid])
             self.assertEqual(set(cast.story_pool("all", td)[0]), cast.ALL_IDS)
 
+    def test_real_cast_starts_empty_and_says_so(self):
+        """config/cast.json holds no built-in characters: only uploaded models become the cast."""
+        real = json.loads((ROOT / "config" / "cast.json").read_text(encoding="utf-8"))
+        self.assertEqual(real["characters"], [])
+        self.assertNotIn("pet", real)
+        code = ("import os, sys; os.environ['CAST_FILE'] = sys.argv[1]; sys.path.insert(0, 'scripts'); "
+                "import cast; print(cast.story_pool('models')); print(sorted(cast.ALL_IDS))")
+        out = subprocess.run([sys.executable, "-c", code, str(ROOT / "config" / "cast.json")], cwd=ROOT,
+                             capture_output=True, text=True, check=True).stdout
+        self.assertIn("no characters yet", out)
+        self.assertIn("[]", out.splitlines()[-1])
+        reg = scan_library(ROOT / "assets" / "metadata" / "registry.json")
+        self.assertEqual(reg["characters"], [])
+        self.assertTrue(any("Inbox/Characters" in e for e in reg["errors"]))
+
     def test_writer_sees_only_the_pool(self):
         import cast, groq_story
         cid = next(iter(cast.MODELS))
@@ -339,7 +356,7 @@ class TestAssetCast(unittest.TestCase):
         self.assertIn("YOU choose", groq_story._messages("comedy", 60, {}, [], None, pool=two)[0]["content"])
 
     def test_story_outside_pool_is_rejected(self):
-        story = load_story_file(Path(__file__).resolve().parent.parent / "config" / "sample_story.json")
+        story = load_story_file(Path(__file__).resolve().parent / "fixtures" / "sample_story.json")
         ids = [c["id"] for c in story["characters"]]
         with self.assertRaises(StoryValidationError):
             validate_story(json.loads(json.dumps(story)), allowed=ids[:1])
@@ -387,7 +404,7 @@ class TestCharacterProfile(unittest.TestCase):
             def fake_ask(facts, sheet, c):
                 seen["facts"] = facts
                 taken = cast["characters"][0]["name"]
-                return {"name": taken, "age": 200, "role": "Leo's classmate who builds robots",
+                return {"name": taken, "age": 200, "role": "Ben's classmate who builds robots",
                         "personality": "Inventive and a bit shy.", "voice": "robot", "height_m": 5, "_from": "test"}
             old = (cp.CAST_PATH, cp.PRIVATE, cp.ask)
             cp.CAST_PATH, cp.PRIVATE, cp.ask = td / "cast.json", td / "private_assets", fake_ask
@@ -397,7 +414,7 @@ class TestCharacterProfile(unittest.TestCase):
                 cp.CAST_PATH, cp.PRIVATE, cp.ask = old
             out = next(c for c in json.loads((td / "cast.json").read_text())["characters"] if c["id"] == "boy")
             self.assertEqual(seen["facts"]["uploaded_file_name"], "cartoon Young Boy.blend")
-            self.assertEqual(out["role"], "Leo's classmate who builds robots")
+            self.assertEqual(out["role"], "Ben's classmate who builds robots")
             self.assertEqual(out["name"], "Boy")              # a taken name is refused
             self.assertEqual(out["age"], 90)                  # clamped
             self.assertIn(out["voice"], cp.VOICES)
@@ -441,7 +458,7 @@ class TestOwnLibrary(unittest.TestCase):
         import groq_story
         with tempfile.TemporaryDirectory() as td:
             a, _ = self._lib(td)
-            story = load_story_file(Path(__file__).resolve().parent.parent / "config" / "sample_story.json")
+            story = load_story_file(Path(__file__).resolve().parent / "fixtures" / "sample_story.json")
             ids = [c["id"] for c in story["characters"]]
             bad = json.loads(json.dumps(story))
             with self.assertRaises(StoryValidationError):          # built-in park is not one of the sets
@@ -467,7 +484,7 @@ class TestOwnLibrary(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             self.assertEqual(imp.id_for(d / "cartoon_Young-Boy_v2.fbx", set()), "young_boy")
-            self.assertEqual(imp.id_for(d / "leo.blend", {"leo"}), "leo")             # replaces Leo's model
+            self.assertEqual(imp.id_for(d / "ben.blend", {"ben"}), "ben")             # replaces Ben's model
             self.assertEqual(imp.id_for(d / "Toy Car.glb", {"toy_car"}), "toy_car")   # same name: replaced
             self.assertEqual(imp.id_for(d / "model.glb", set()), "character")
             old = imp.INBOX

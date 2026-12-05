@@ -1,42 +1,6 @@
 {
   "assets": [
     {
-      "id": "char_leo",
-      "kind": "character",
-      "character_id": "leo",
-      "status": "READY_FOR_BLENDER",
-      "source": "recurring cast, procedural rigged build from config/cast.json (scripts/blender_engine.py)",
-      "file": null,
-      "licence": "original"
-    },
-    {
-      "id": "char_ruby",
-      "kind": "character",
-      "character_id": "ruby",
-      "status": "READY_FOR_BLENDER",
-      "source": "recurring cast, procedural rigged build from config/cast.json (scripts/blender_engine.py)",
-      "file": null,
-      "licence": "original"
-    },
-    {
-      "id": "char_maya",
-      "kind": "character",
-      "character_id": "maya",
-      "status": "READY_FOR_BLENDER",
-      "source": "recurring cast, procedural rigged build from config/cast.json (scripts/blender_engine.py)",
-      "file": null,
-      "licence": "original"
-    },
-    {
-      "id": "char_grandpa_joe",
-      "kind": "character",
-      "character_id": "grandpa_joe",
-      "status": "READY_FOR_BLENDER",
-      "source": "recurring cast, procedural rigged build from config/cast.json (scripts/blender_engine.py)",
-      "file": null,
-      "licence": "original"
-    },
-    {
       "id": "env_sunny_park",
       "kind": "environment",
       "status": "READY_FOR_BLENDER",
@@ -59,15 +23,6 @@
       "source": "procedural build",
       "file": null,
       "licence": "original"
-    },
-    {
-      "id": "creature_dog",
-      "kind": "creature",
-      "character_id": "dog",
-      "status": "READY_FOR_BLENDER",
-      "source": "procedural quadruped build from catalog reference (dog)",
-      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
-      "licence": "user-supplied reference; original procedural model"
     },
     {
       "id": "env_schoolyard",

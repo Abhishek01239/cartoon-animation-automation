@@ -2,7 +2,7 @@
 """Fully automatic character import: any model file in, a render-ready cast member out.
 
     blender --background --factory-startup --python tools/auto_character.py -- \
-        --source path/to/model.(blend|glb|gltf|fbx|obj) --id ruby [--out private_assets/Characters/ruby]
+        --source path/to/model.(blend|glb|gltf|fbx|obj) --id tom [--out private_assets/Characters/tom]
 
 No hand-written config is needed. The script works out everything itself:
 

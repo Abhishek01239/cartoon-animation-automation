@@ -32,7 +32,8 @@ def scan_library(path: Path | str | None = None) -> dict[str, Any]:
     environments = sorted({a["id"].replace("env_", "") for a in ready if a.get("kind") == "environment"})
     errors = []
     if not characters:
-        errors.append("no READY_FOR_BLENDER characters in registry")
+        errors.append("no characters yet: upload a character model to the private repo's Inbox/Characters/ "
+                      "and let Build models finish")
     if not environments:
         errors.append("no READY_FOR_BLENDER environments in registry")
     return {"characters": characters, "environments": environments,

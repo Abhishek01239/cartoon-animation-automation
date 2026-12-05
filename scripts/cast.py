@@ -5,10 +5,11 @@ Every episode is a new story with the SAME characters (config/cast.json), so
 they look, sound and behave the same in every video.
 """
 from __future__ import annotations
-import json
+import json, os
 from pathlib import Path
 
-CAST_PATH = Path(__file__).resolve().parent.parent / "config" / "cast.json"
+# CAST_FILE points at another cast (the tests use tests/fixtures/cast.json).
+CAST_PATH = Path(os.environ.get("CAST_FILE") or Path(__file__).resolve().parent.parent / "config" / "cast.json")
 REFERENCE_HEIGHT = 1.85   # height of the reference rig in blender_engine
 
 
@@ -19,10 +20,11 @@ def load_cast(path: Path | str | None = None) -> dict:
 CAST = load_cast()
 SERIES = CAST["series"]
 CHARACTERS = {c["id"]: c for c in CAST["characters"]}
-PET = CAST["pet"]
+PET = CAST.get("pet") or None          # optional: the cast may have no pet
 HUMAN_IDS = set(CHARACTERS)
-ALL_IDS = HUMAN_IDS | {PET["id"]}
-START_POSITIONS = {**{cid: tuple(c["start"]) for cid, c in CHARACTERS.items()}, PET["id"]: tuple(PET["start"])}
+ALL_IDS = HUMAN_IDS | ({PET["id"]} if PET else set())
+START_POSITIONS = {**{cid: tuple(c["start"]) for cid, c in CHARACTERS.items()},
+                   **({PET["id"]: tuple(PET["start"])} if PET else {})}
 VOICE_PROFILES = {cid: c["voice"] for cid, c in CHARACTERS.items()}
 HEIGHTS = {cid: float(c["look"]["height"]) for cid, c in CHARACTERS.items()}
 # A sculpted model (tools/import_character.py) is built in rig units whose leg matches the
@@ -55,6 +57,8 @@ def story_pool(mode: str = "models", root: Path | str | None = None) -> tuple[li
         ids = model_ids(root)
         if ids:
             return ids, f"3D models in the library: {', '.join(ids)}"
+        if not ALL_IDS:
+            return [], "no characters yet: upload a character model to the private repo's Inbox/Characters/"
         return sorted(ALL_IDS), "WARNING: no 3D models found (private assets not checked out); using the whole cast"
     return sorted(ALL_IDS), "whole cast"
 
@@ -64,6 +68,6 @@ def prompt_summary(ids: list[str] | set[str] | None = None) -> str:
     keep = set(ids) if ids is not None else ALL_IDS
     lines = [f"- {c['id']}: {c['name']} (age {c['age']}, {c['role']}). {c['personality']}"
              for c in CAST["characters"] if c["id"] in keep]
-    if PET["id"] in keep:
+    if PET and PET["id"] in keep:
         lines.append(f"- {PET['id']}: {PET['name']}, {PET['role']}. {PET['personality']}")
     return "\n".join(lines)

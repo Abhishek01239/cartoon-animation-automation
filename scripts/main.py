@@ -14,6 +14,10 @@ from typing import Any
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
+# The smoke test (--sample-story) plays the test story with the test cast (tests/fixtures/), so it runs
+# even before any character model has been uploaded. Set before the cast is loaded below.
+if "--sample-story" in sys.argv:
+    os.environ.setdefault("CAST_FILE", str(SCRIPT_DIR.parent / "tests" / "fixtures" / "cast.json"))
 
 from asset_manager import PROJECT_ROOT, scan_library, slugify
 from cloudinary_upload import upload_video
@@ -124,6 +128,8 @@ def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
     work_dir.mkdir(parents=True, exist_ok=True)
     catalog = scan_library(_path(settings.get("paths", {}).get("asset_library") or "assets/metadata/registry.json"))
     write_json(catalog, work_dir / "asset_catalog.json")
+    if args.sample_story:      # the test cast is built in, not registered
+        catalog["errors"] = [e for e in catalog.get("errors", []) if "character" not in e]
     if catalog.get("errors"):
         raise RuntimeError("3D asset registry has errors: " + "; ".join(catalog["errors"]))
 
@@ -136,6 +142,9 @@ def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
     # The story may only cast characters whose 3D models are in the library (the user's assets).
     pool, pool_reason = series_cast.story_pool(str(settings.get("story", {}).get("cast", "models")))
     log("cast", pool_reason)
+    if not pool:
+        raise RuntimeError("No characters yet: upload a character model to the private repo's Inbox/Characters/ "
+                           "and let the Build models workflow finish, then run again.")
     catalog["characters"] = pool
     assets = library.story_assets()
     log("library", f"backgrounds: {', '.join(assets['environments'])}; objects: {', '.join(assets['objects'])}; "
@@ -157,7 +166,7 @@ def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
             story = load_story_file(_path(args.story_file))
         elif args.sample_story:
             log("story", "Loading sample 3D story for a local smoke test")
-            story = load_story_file(PROJECT_ROOT / "config" / "sample_story.json")
+            story = load_story_file(PROJECT_ROOT / "tests" / "fixtures" / "sample_story.json")
         else:
             log("story", f"Generating {story_genre} 3D story with Groq (attempt {attempt}/{attempts})")
             story = generate_story(genre=story_genre, duration_seconds=duration_seconds, catalog=catalog,
@@ -262,7 +271,7 @@ def main() -> int:
     parser.add_argument("--duration-minutes", type=int, default=1, choices=[1, 3, 5, 10])
     parser.add_argument("--duration-seconds", type=int, help="Override duration in seconds (mainly for smoke tests)")
     parser.add_argument("--story-file", help="Use a local story JSON instead of Groq")
-    parser.add_argument("--sample-story", action="store_true", help="Use config/sample_story.json for a local smoke test")
+    parser.add_argument("--sample-story", action="store_true", help="Smoke test: the test story and test cast in tests/fixtures/")
     parser.add_argument("--no-download-audio", action="store_true", help="Use synthesised local audio (default behaviour)")
     parser.add_argument("--prepare-only", action="store_true", help="Create story, plan and audio without rendering")
     parser.add_argument("--resume", action="store_true", help="Reuse an existing plan/audio in the work dir and render only missing frames")

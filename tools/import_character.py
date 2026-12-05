@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn a sculpted character model (.glb/.fbx/.obj) into a render-ready cast member.
 
-    blender --background --factory-startup --python tools/import_character.py -- assets/characters/leo.json
+    blender --background --factory-startup --python tools/import_character.py -- private_assets/Characters/<id>/<id>.json
 
 Steps (all driven by the JSON config next to the model):
   1. import, move to our rig frame (feet on the floor, facing +X, leg length matching the
