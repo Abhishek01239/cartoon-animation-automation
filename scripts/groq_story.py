@@ -61,6 +61,7 @@ def _messages(genre: str, duration_seconds: int, catalog: dict, avoid_titles: li
         "dialogue:[{speaker,text,emotion,start}]}]}. Character ids must be exactly the ids above; the dog never speaks "
         "and only does walk/idle/look. "
         f"Settings: {series_cast.SERIES['settings']} Environments: sunny_park, schoolyard, beach, kitchen, living_room, forest. "
+        "Scene style reference (original scenes only, never copy reference characters): warm storybook 3D; cozy wooden cottage interiors with bookshelves, fireplace, armchair, rugs and lived-in props; sunlit forest/garden exteriors with lush trees, fences, flowers and dirt paths; rich saturated colours and clear cinematic depth. "
         "Shot types: wide_establishing, tracking_side, medium_two_shot, closeup_reaction, over_shoulder, wide_finale, low_angle, object_closeup, reaction. "
         "Actions: walk (with from/to [x,y], x between -6 and 3, y between -1 and 1.5), idle, talk, point, pick_up (object one of golden_key, gift, ball, trophy), unlock (object treasure_chest), wave, look. "
         "Shots must be contiguous and cover 0 to duration_seconds. First dialogue line starts within 3 seconds and hooks the viewer with a question or surprise. "
