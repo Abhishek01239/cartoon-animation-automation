@@ -35,7 +35,7 @@ METRICS = [
     "shares",
     "subscribersGained",
 ]
-GENRES = ["comedy", "adventure", "mystery", "horror", "fantasy", "emotional", "educational"]
+GENRES = ["comedy", "adventure", "mystery", "fantasy", "emotional", "educational"]
 
 
 def _now() -> datetime:

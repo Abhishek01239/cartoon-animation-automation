@@ -50,23 +50,29 @@ class Test3DPipeline(unittest.TestCase):
         with self.assertRaises(StoryValidationError):
             validate_story(bad)
 
-    def test_new_character_with_spec_accepted(self):
+    def test_invented_characters_rejected(self):
+        """Every episode uses the recurring cast; the writer cannot invent new characters."""
         story = json.loads(json.dumps(self.story))
-        old_id = story["characters"][0]["id"]
-        story["characters"][0] = {"id": "zoya", "name": "Zoya", "personality": "brave inventor girl",
-            "spec": {"age_group": "teen", "height": 1.7, "girl": True, "skin": [0.98, 0.72, 0.52],
-                     "hair": [0.1, 0.05, 0.04], "hair_style": "long", "top": [0.2, 0.7, 0.4],
-                     "bottom": [0.15, 0.3, 0.85], "shoes": [0.95, 0.95, 0.95],
-                     "accessories": ["glasses"], "voice": "girl"}}
-        for scene in story["scenes"]:
-            for shot in scene["shots"]:
-                for action in shot.get("actions", []):
-                    if action.get("character") == old_id: action["character"] = "zoya"
-            for line in scene.get("dialogue", []):
-                if line.get("speaker") == old_id: line["speaker"] = "zoya"
-        validate_story(story)
-        plan = build_render_plan(story, settings={"video": {"fps": 30}})
-        self.assertTrue(plan["shots"])
+        story["characters"][0] = {"id": "zoya", "name": "Zoya", "spec": {"height": 1.7}}
+        with self.assertRaises(StoryValidationError):
+            validate_story(story)
+
+    def test_cast_look_overrides_writer(self):
+        story = json.loads(json.dumps(self.story))
+        story["characters"][0]["name"] = "Somebody Else"
+        story["characters"][0]["spec"] = {"top": [0, 0, 0]}
+        out = validate_story(story)
+        self.assertEqual(out["characters"][0]["name"], "Leo")
+        self.assertNotIn("spec", out["characters"][0])
+
+    def test_cast_is_consistent(self):
+        import cast
+        voices = json.loads((ROOT / "config" / "voices.json").read_text())
+        for cid, c in cast.CHARACTERS.items():
+            self.assertIn(c["voice"], voices, cid)
+            self.assertTrue(1.0 <= c["look"]["height"] <= 2.1)
+        registry = scan_library()
+        self.assertEqual(set(registry["characters"]), cast.ALL_IDS)
 
     def test_plan_has_cameras_and_shots(self):
         plan = build_render_plan(self.story, settings={"video": {"fps": 30}})
@@ -79,8 +85,8 @@ class Test3DPipeline(unittest.TestCase):
     def test_registry_ready(self):
         catalog = scan_library()
         self.assertEqual(catalog["errors"], [])
-        self.assertIn("milo", catalog["characters"])
-        self.assertIn("grandpa", catalog["characters"])
+        self.assertIn("leo", catalog["characters"])
+        self.assertIn("grandpa_joe", catalog["characters"])
         self.assertIn("dog", catalog["characters"])
         self.assertIn("sunny_park", catalog["environments"])
         self.assertIn("schoolyard", catalog["environments"])
@@ -204,7 +210,7 @@ class TestPhysicsMotion(unittest.TestCase):
         from scene_planner import START_POSITIONS
         for seed in range(12):
             r = random.Random(seed)
-            ids = r.sample(["milo", "mia", "arjun", "sara", "grandpa", "chotu"], r.randint(2, 4))
+            ids = r.sample(["leo", "ruby", "maya", "grandpa_joe"], r.randint(2, 4))
             shots, t = [], 0.0
             while t < 60:
                 d = min(60 - t, r.uniform(4, 12)); acts = []
@@ -217,7 +223,7 @@ class TestPhysicsMotion(unittest.TestCase):
                 shots.append({"start": t, "end": t + d, "actions": acts}); t += d
             audio = {"timeline": [{"speaker": r.choice(ids), "start": s, "duration": 2.0} for s in range(2, 56, 7)]}
             chor = pm.choreograph({"characters": [{"id": c} for c in ids]}, shots, audio,
-                                  {c: r.uniform(1.45, 2.0) / 1.85 for c in ids},
+                                  {c: __import__("cast").scale_of(c) for c in ids},
                                   {c: START_POSITIONS[c] for c in ids}, True)
             report = pm.validate_motion(chor["motions"], 60.0)
             self.assertTrue(report["passed"], (seed, report))

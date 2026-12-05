@@ -1,20 +1,38 @@
 {
   "assets": [
     {
-      "id": "char_milo",
+      "id": "char_leo",
       "kind": "character",
-      "character_id": "milo",
+      "character_id": "leo",
       "status": "READY_FOR_BLENDER",
-      "source": "procedural rigged build (scripts/blender_engine.py)",
+      "source": "recurring cast, procedural rigged build from config/cast.json (scripts/blender_engine.py)",
       "file": null,
       "licence": "original"
     },
     {
-      "id": "char_mia",
+      "id": "char_ruby",
       "kind": "character",
-      "character_id": "mia",
+      "character_id": "ruby",
       "status": "READY_FOR_BLENDER",
-      "source": "procedural rigged build (scripts/blender_engine.py)",
+      "source": "recurring cast, procedural rigged build from config/cast.json (scripts/blender_engine.py)",
+      "file": null,
+      "licence": "original"
+    },
+    {
+      "id": "char_maya",
+      "kind": "character",
+      "character_id": "maya",
+      "status": "READY_FOR_BLENDER",
+      "source": "recurring cast, procedural rigged build from config/cast.json (scripts/blender_engine.py)",
+      "file": null,
+      "licence": "original"
+    },
+    {
+      "id": "char_grandpa_joe",
+      "kind": "character",
+      "character_id": "grandpa_joe",
+      "status": "READY_FOR_BLENDER",
+      "source": "recurring cast, procedural rigged build from config/cast.json (scripts/blender_engine.py)",
       "file": null,
       "licence": "original"
     },
@@ -41,60 +59,6 @@
       "source": "procedural build",
       "file": null,
       "licence": "original"
-    },
-    {
-      "id": "char_arjun",
-      "kind": "character",
-      "character_id": "arjun",
-      "status": "READY_FOR_BLENDER",
-      "source": "procedural rigged build from catalog reference (catalog character row: teen boy, black hoodie)",
-      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
-      "licence": "user-supplied reference; original procedural model"
-    },
-    {
-      "id": "char_sara",
-      "kind": "character",
-      "character_id": "sara",
-      "status": "READY_FOR_BLENDER",
-      "source": "procedural rigged build from catalog reference (catalog character row: young woman, yellow top)",
-      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
-      "licence": "user-supplied reference; original procedural model"
-    },
-    {
-      "id": "char_grandpa",
-      "kind": "character",
-      "character_id": "grandpa",
-      "status": "READY_FOR_BLENDER",
-      "source": "procedural rigged build from catalog reference (catalog character row: elder with glasses and cane)",
-      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
-      "licence": "user-supplied reference; original procedural model"
-    },
-    {
-      "id": "char_grandma",
-      "kind": "character",
-      "character_id": "grandma",
-      "status": "READY_FOR_BLENDER",
-      "source": "procedural rigged build from catalog reference (catalog character row: elder in purple)",
-      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
-      "licence": "user-supplied reference; original procedural model"
-    },
-    {
-      "id": "char_chotu",
-      "kind": "character",
-      "character_id": "chotu",
-      "status": "READY_FOR_BLENDER",
-      "source": "procedural rigged build from catalog reference (catalog character row: small kid in green)",
-      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
-      "licence": "user-supplied reference; original procedural model"
-    },
-    {
-      "id": "char_villain",
-      "kind": "character",
-      "character_id": "villain",
-      "status": "READY_FOR_BLENDER",
-      "source": "procedural rigged build from catalog reference (catalog character row: villain in dark coat)",
-      "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
-      "licence": "user-supplied reference; original procedural model"
     },
     {
       "id": "creature_dog",

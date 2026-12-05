@@ -21,30 +21,27 @@ from physics_motion import (Motion, PERSONAL_SPACE, separate_target, detour_path
                             lerp_angle, wrap_angle, smoothstep, lerp, clamp_to_walk_area,
                             choreograph, REST_YAW, CHEST_POS)
 
-CHARACTERS = {
-    "milo": {"name": "Milo", "height": 1.85, "skin": (1.0, 0.76, 0.58), "hair": (0.25, 0.12, 0.05),
-             "top": (0.92, 0.12, 0.14), "bottom": (0.10, 0.28, 0.85), "shoes": (0.85, 0.12, 0.12), "girl": False, "hoodie": True},
-    "mia": {"name": "Mia", "height": 1.78, "skin": (1.0, 0.78, 0.60), "hair": (0.10, 0.06, 0.04),
-            "top": (1.0, 0.35, 0.55), "bottom": (0.15, 0.35, 0.90), "shoes": (1.0, 0.45, 0.65), "girl": True, "skirt": True, "headband": True, "flower": True},
-    "arjun": {"name": "Arjun", "height": 1.95, "skin": (0.98, 0.72, 0.52), "hair": (0.08, 0.05, 0.04),
-              "top": (0.12, 0.12, 0.16), "bottom": (0.12, 0.25, 0.70), "shoes": (0.10, 0.10, 0.12), "girl": False, "hoodie": True},
-    "sara": {"name": "Sara", "height": 1.88, "skin": (1.0, 0.78, 0.60), "hair": (0.35, 0.18, 0.08),
-             "top": (0.98, 0.75, 0.10), "bottom": (0.15, 0.35, 0.90), "shoes": (0.95, 0.95, 0.95), "girl": True, "long_hair": True, "wavy": True},
-    "grandpa": {"name": "Grandpa", "height": 1.80, "skin": (1.0, 0.76, 0.58), "hair": (0.85, 0.85, 0.88),
-                "top": (0.30, 0.42, 0.25), "bottom": (0.45, 0.32, 0.18), "shoes": (0.25, 0.15, 0.08), "girl": False,
-                "glasses": True, "mustache": True, "vest": True, "cane": True},
-    "grandma": {"name": "Grandma", "height": 1.70, "skin": (1.0, 0.78, 0.62), "hair": (0.80, 0.80, 0.85),
-                "top": (0.55, 0.30, 0.75), "bottom": (0.55, 0.30, 0.75), "shoes": (0.20, 0.12, 0.25), "girl": True, "skirt": True, "bun": True, "cardigan": True,
-                "glasses": True},
-    "chotu": {"name": "Chotu", "height": 1.45, "skin": (0.98, 0.72, 0.52), "hair": (0.10, 0.06, 0.04),
-              "top": (0.15, 0.75, 0.25), "bottom": (0.10, 0.45, 0.30), "shoes": (0.95, 0.95, 0.95), "girl": False, "curly": True},
-    "villain": {"name": "Villain", "height": 2.0, "skin": (0.95, 0.70, 0.55), "hair": (0.05, 0.05, 0.08),
-                "top": (0.10, 0.08, 0.20), "bottom": (0.08, 0.08, 0.15), "shoes": (0.05, 0.05, 0.08), "girl": False,
-                "coat": True, "collar": True},
-}
-START_POSITIONS = {"milo": (-6.0, 0.0), "mia": (-6.8, 0.9), "arjun": (-6.2, -0.6), "sara": (-6.6, 0.5),
-                   "grandpa": (-6.4, 0.9), "grandma": (-6.9, 0.2), "chotu": (-5.8, 1.2),
-                   "villain": (-6.5, -0.9), "dog": (-7.4, 1.7)}
+import cast as series_cast
+
+def cast_spec(cid: str) -> dict:
+    """Builder spec for a recurring cast member (config/cast.json is the source of truth)."""
+    c = series_cast.CHARACTERS[cid]; look = c["look"]
+    style = look.get("hair_style", "short")
+    girl = style in ("ponytail", "puffs", "long", "bun")
+    spec = {"name": c["name"], "height": float(look["height"]),
+            "skin": tuple(look["skin"]), "hair": tuple(look["hair"]), "top": tuple(look["top"]),
+            "bottom": tuple(look["bottom"]), "shoes": tuple(look["shoes"]), "iris": tuple(look.get("eyes", (0.3, 0.17, 0.08))),
+            "girl": girl}
+    if style == "ponytail": spec["ponytail"] = True
+    if style == "bald_sides": spec["bald"] = True
+    if style == "long": spec["long_hair"] = True; spec["wavy"] = True
+    if style == "curly": spec["curly"] = True
+    for acc in look.get("accessories", []):
+        spec[acc] = True
+    return spec
+
+CHARACTERS = {cid: cast_spec(cid) for cid in series_cast.CHARACTERS}
+START_POSITIONS = dict(series_cast.START_POSITIONS)
 KEY_POS = (0.5, 0.2)
 
 FPS = 30
@@ -207,7 +204,10 @@ def build_character(cid: str, spec: dict):
     bone_parent(neck, arm, "spine")
     head_mesh = sphere(cid + "_head", (0.02, 0, 1.54), (0.27, 0.26, 0.29), skin)
     bone_parent(head_mesh, arm, "head")
-    hair_top = sphere(cid + "_hair", (-0.04, 0, 1.68), (0.27, 0.27, 0.19), hair)
+    if spec.get("bald"):
+        hair_top = sphere(cid + "_hair", (-0.10, 0, 1.56), (0.20, 0.26, 0.14), hair)   # fringe round the back only
+    else:
+        hair_top = sphere(cid + "_hair", (-0.04, 0, 1.68), (0.27, 0.27, 0.19), hair)
     bone_parent(hair_top, arm, "head")
     if spec.get("curly"):
         for i, (hx, hy, hz) in enumerate([(0.10, -0.14, 1.78), (0.14, -0.05, 1.84), (0.14, 0.06, 1.84), (0.10, 0.15, 1.78), (0.02, -0.18, 1.72), (0.02, 0.19, 1.72)]):
@@ -216,7 +216,7 @@ def build_character(cid: str, spec: dict):
     if spec.get("bun"):
         bun_top = sphere(cid + "_buntop", (-0.05, 0, 1.86), (0.13, 0.13, 0.11), hair)
         bone_parent(bun_top, arm, "head")
-    if spec.get("mustache"):
+    if spec.get("mustache") or spec.get("bald"):
         for side, sy in (("L", 0.24), ("R", -0.24)):
             puff = sphere(cid + "_sidehair" + side, (-0.02, sy, 1.66), (0.10, 0.08, 0.12), hair)
             bone_parent(puff, arm, "head")
@@ -231,12 +231,17 @@ def build_character(cid: str, spec: dict):
     if spec["girl"]:
         back = sphere(cid + "_hairback", (-0.19, 0, 1.40), (0.15, 0.23, 0.32), hair)
         bone_parent(back, arm, "head")
-        for side, sy in (("L", 0.28), ("R", -0.28)):
-            bun = sphere(cid + "_bun" + side, (-0.02, sy, 1.72), (0.12, 0.12, 0.12), hair)
-            bone_parent(bun, arm, "head")
-        bow = box(cid + "_bow", (0.05, 0, 1.80), (0.05, 0.11, 0.04), mat(cid + "_bow", (0.92, 0.1, 0.12), 0.4))
-        bone_parent(bow, arm, "head")
-    else:
+        if spec.get("ponytail"):
+            tie = sphere(cid + "_tie", (-0.25, 0, 1.70), (0.05, 0.06, 0.06), mat(cid + "_tiem", (0.95, 0.85, 0.2), 0.4))
+            bone_parent(tie, arm, "head")
+            tail = sphere(cid + "_ponytail", (-0.33, 0, 1.52), (0.09, 0.10, 0.22), hair)
+            tail.rotation_euler = (0, -0.35, 0)
+            bone_parent(tail, arm, "head")
+        else:
+            for side, sy in (("L", 0.28), ("R", -0.28)):
+                bun = sphere(cid + "_bun" + side, (-0.02, sy, 1.72), (0.13, 0.13, 0.13), hair)
+                bone_parent(bun, arm, "head")
+    elif not spec.get("bald"):
         for i, (hx, hy, hz) in enumerate([(0.10, -0.10, 1.80), (0.12, 0.02, 1.84), (0.08, 0.13, 1.79)]):
             tuft = sphere(cid + f"_tuft{i}", (hx, hy, hz - 0.03), (0.12, 0.09, 0.07), hair)
             tuft.rotation_euler = (0, -0.5, 0.3 * (i - 1))
@@ -259,6 +264,11 @@ def build_character(cid: str, spec: dict):
         obj_parent(cheek, head_mesh)
         brow = box(cid + "_brow" + side, (0.25, sy, 1.70), (0.02, 0.085, 0.016), hair, bevel=0.005)
         obj_parent(brow, head_mesh); face[f"brow{side}"] = brow; face[f"brow{side}_base"] = tuple(brow.location)
+    if spec.get("freckles"):
+        fmat = mat(cid + "_freckle", tuple(c * 0.7 for c in spec["skin"]), 0.6)
+        for i, (fy, fz) in enumerate([(0.14, 1.49), (0.17, 1.47), (0.12, 1.465), (-0.14, 1.49), (-0.17, 1.47), (-0.12, 1.465)]):
+            fr = sphere(cid + f"_freckle{i}", (0.235, fy, fz), (0.004, 0.009, 0.009), fmat)
+            obj_parent(fr, head_mesh)
     nose = sphere(cid + "_nose", (0.27, 0, 1.50), (0.035, 0.03, 0.035), skin)
     obj_parent(nose, head_mesh)
     for side, sy in (("L", 0.26), ("R", -0.26)):
@@ -316,6 +326,10 @@ def build_character(cid: str, spec: dict):
         bone_parent(handle, arm, "forearm.R")
     scale = spec["height"] / 1.85
     arm.scale = (scale, scale, scale)
+    # Children get a proportionally bigger head (cartoon kid proportions, not shrunken adults).
+    head_boost = 1.0 + max(0.0, 1.75 - spec["height"]) * 0.75
+    if head_boost > 1.01:
+        arm.pose.bones["head"].scale = (head_boost, head_boost, head_boost)
     targets = rig_legs_ik(cid, arm)
     return {"arm": arm, "face": face, "hands": hands, "head_mesh": head_mesh, "scale": scale, "targets": targets}
 
@@ -815,7 +829,8 @@ def bake_camera(cam, target, cam_data, shots, motions, frames, width, height):
                 pos_xy = (smooth[0] + math.cos(az) * dist + along, smooth[1] + math.sin(az) * dist)
             else:
                 pos_xy = (smooth[0] + math.cos(az) * dist, smooth[1] + math.sin(az) * dist)
-            tgt = (smooth[0], smooth[1], tz)
+            avg_scale = sum(motions[c].scale for c in ids) / len(ids)
+            tgt = (smooth[0], smooth[1], tz * (avg_scale if typ != "object_closeup" else 1.0))
             if typ == "object_closeup":
                 tgt = (KEY_POS[0], KEY_POS[1], tz)
                 pos_xy = (KEY_POS[0] + math.cos(az) * dist, KEY_POS[1] + math.sin(az) * dist)
@@ -826,7 +841,8 @@ def bake_camera(cam, target, cam_data, shots, motions, frames, width, height):
                 pos_xy = (a[0] - math.cos(ang) * dist + math.cos(ang - math.pi / 2) * 0.75,
                           a[1] - math.sin(ang) * dist + math.sin(ang - math.pi / 2) * 0.75)
                 tgt = (look[0], look[1], tz)
-            track[frame_of(t)] = ((pos_xy[0], pos_xy[1], cam_h), tgt, lens, fstop)
+            ch_h = cam_h if typ in ("object_closeup", "low_angle") else cam_h * (0.55 + 0.45 * avg_scale)
+            track[frame_of(t)] = ((pos_xy[0], pos_xy[1], ch_h), tgt, lens, fstop)
     keys = sorted(track)
     for f in frames:
         k = f if f in track else max([x for x in keys if x <= f] or keys[:1])
@@ -919,27 +935,12 @@ def main():
     story_char_ids = [c["id"] for c in story.get("characters", [])]
     character_animation.MOTION_V2 = int(plan.get("motion_version", 1)) >= 2
     def _spec_for(entry):
-        base = dict(CHARACTERS.get(entry["id"], {"name": entry.get("name", entry["id"]), "height": 1.8,
-                    "skin": (1.0, 0.76, 0.58), "hair": (0.2, 0.1, 0.05), "top": (0.3, 0.5, 0.9),
-                    "bottom": (0.15, 0.3, 0.8), "shoes": (0.95, 0.95, 0.95), "girl": False}))
-        dyn = entry.get("spec") or {}
-        for k in ("skin", "hair", "top", "bottom", "shoes"):
-            if k in dyn: base[k] = tuple(dyn[k])
-        if "height" in dyn: base["height"] = float(dyn["height"])
-        if "girl" in dyn: base["girl"] = bool(dyn["girl"])
-        style = dyn.get("hair_style")
-        if style == "curly": base["curly"] = True
-        if style == "long": base["long_hair"] = True; base["wavy"] = True
-        if style == "bun": base["bun"] = True
-        for acc in dyn.get("accessories", []):
-            base[acc] = True
-        base["name"] = entry.get("name", base.get("name", entry["id"]))
-        return base
+        return dict(CHARACTERS[entry["id"]])
     chars = {c["id"]: build_character(c["id"], _spec_for(c)) for c in story.get("characters", []) if c["id"] != "dog"}
     dog = build_dog() if "dog" in story_char_ids else None
     env_name = story["scenes"][0].get("environment", "sunny_park")
     clouds = ENVIRONMENT_BUILDERS.get(env_name, build_park_scenery)()
-    prop_name = "golden_key"; with_chest = False; picker = "milo"
+    prop_name = "golden_key"; with_chest = False; picker = next(iter(CHARACTERS))
     for shot in shots:
         for action in shot.get("actions", []):
             if action.get("action") == "pick_up":

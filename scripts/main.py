@@ -29,7 +29,8 @@ from sound_engine import prepare_audio
 from video_editor import combine, make_thumbnail
 from youtube_publisher import publish_video
 
-VOICE_PROFILE_BY_CHARACTER = {"milo": "boy", "mia": "girl", "arjun": "boy", "sara": "girl", "grandpa": "elder", "grandma": "girl", "chotu": "boy", "villain": "villain"}
+import cast as series_cast
+VOICE_PROFILE_BY_CHARACTER = dict(series_cast.VOICE_PROFILES)
 
 def log(stage: str, message: str) -> None:
     print(f"[{stage}] {message}", flush=True)
@@ -94,14 +95,12 @@ def build_dialogue_timeline(story: dict, work_dir: Path) -> dict:
             index += 1
     return {"timeline": timeline}
 
-DEFAULT_HEIGHTS = {"milo": 1.85, "mia": 1.78, "arjun": 1.95, "sara": 1.88, "grandpa": 1.80,
-                   "grandma": 1.70, "chotu": 1.45, "villain": 2.0}
 
 def physics_check(plan: dict, audio_timeline: dict) -> dict:
     """Simulate the exact choreography the renderer will use and check it obeys physics."""
     story = plan["story"]
     humans = [c for c in story["characters"] if c["id"] != "dog"]
-    scales = {c["id"]: float((c.get("spec") or {}).get("height", DEFAULT_HEIGHTS.get(c["id"], 1.8))) / 1.85 for c in humans}
+    scales = {c["id"]: series_cast.scale_of(c["id"]) for c in humans}
     positions = {c["id"]: START_POSITIONS.get(c["id"], (-6.0 - 0.4 * i, 0.3 * ((i % 3) - 1)))
                  for i, c in enumerate(story["characters"])}
     with_chest = any(a.get("action") == "unlock" for s in plan["shots"] for a in s.get("actions", []))
@@ -234,7 +233,7 @@ def combine_and_qc(args, settings, work_dir: Path, prepared: dict | None = None)
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run the automated 3D cartoon production pipeline")
-    parser.add_argument("--genre", default="auto", choices=["auto", "comedy", "adventure", "mystery", "horror", "fantasy", "emotional", "educational"])
+    parser.add_argument("--genre", default="auto", choices=["auto", "comedy", "adventure", "mystery", "fantasy", "emotional", "educational"])
     parser.add_argument("--duration-minutes", type=int, default=1, choices=[1, 3, 5, 10])
     parser.add_argument("--duration-seconds", type=int, help="Override duration in seconds (mainly for smoke tests)")
     parser.add_argument("--story-file", help="Use a local story JSON instead of Groq")

@@ -1,21 +1,21 @@
 {
-  "title": "Grandpa's Lost Gift",
+  "title": "Grandpa Joe's Lost Gift",
   "genre": "comedy",
   "duration_seconds": 24,
   "characters": [
     {
-      "id": "milo",
-      "name": "Milo",
+      "id": "leo",
+      "name": "Leo",
       "personality": "cheerful, curious boy in a red hoodie"
     },
     {
-      "id": "grandpa",
-      "name": "Grandpa",
+      "id": "grandpa_joe",
+      "name": "Grandpa Joe",
       "personality": "wise, kind elder with glasses"
     },
     {
       "id": "dog",
-      "name": "Bruno",
+      "name": "Biscuit",
       "personality": "loyal, playful dog"
     }
   ],
@@ -34,7 +34,7 @@
           "end": 4,
           "actions": [
             {
-              "character": "milo",
+              "character": "leo",
               "action": "walk",
               "from": [
                 -6,
@@ -46,7 +46,7 @@
               ]
             },
             {
-              "character": "grandpa",
+              "character": "grandpa_joe",
               "action": "walk",
               "from": [
                 -6.4,
@@ -78,7 +78,7 @@
           "end": 8.5,
           "actions": [
             {
-              "character": "milo",
+              "character": "leo",
               "action": "walk",
               "from": [
                 -2.6,
@@ -90,7 +90,7 @@
               ]
             },
             {
-              "character": "grandpa",
+              "character": "grandpa_joe",
               "action": "walk",
               "from": [
                 -3.2,
@@ -122,7 +122,7 @@
           "end": 12,
           "actions": [
             {
-              "character": "grandpa",
+              "character": "grandpa_joe",
               "action": "point"
             },
             {
@@ -138,7 +138,7 @@
           "end": 16,
           "actions": [
             {
-              "character": "milo",
+              "character": "leo",
               "action": "pick_up",
               "object": "gift"
             },
@@ -155,7 +155,7 @@
           "end": 20,
           "actions": [
             {
-              "character": "grandpa",
+              "character": "grandpa_joe",
               "action": "talk"
             },
             {
@@ -171,11 +171,11 @@
           "end": 24,
           "actions": [
             {
-              "character": "milo",
+              "character": "leo",
               "action": "wave"
             },
             {
-              "character": "grandpa",
+              "character": "grandpa_joe",
               "action": "wave"
             },
             {
@@ -187,26 +187,26 @@
       ],
       "dialogue": [
         {
-          "speaker": "milo",
-          "text": "Grandpa, Bruno looks so happy today!",
+          "speaker": "leo",
+          "text": "Grandpa Joe, Biscuit looks so happy today!",
           "emotion": "happy",
           "start": 4.6
         },
         {
-          "speaker": "grandpa",
-          "text": "Wait, Milo... look! Something red by the path!",
+          "speaker": "grandpa_joe",
+          "text": "Wait, Leo... look! Something red by the path!",
           "emotion": "surprised",
           "start": 9.0
         },
         {
-          "speaker": "milo",
-          "text": "It's your lost gift box, Grandpa!",
+          "speaker": "leo",
+          "text": "It's your lost gift box, Grandpa Joe!",
           "emotion": "excited",
           "start": 12.6
         },
         {
-          "speaker": "grandpa",
-          "text": "You found it! Bruno hid it again, that rascal!",
+          "speaker": "grandpa_joe",
+          "text": "You found it! Biscuit hid it again, that rascal!",
           "emotion": "happy",
           "start": 16.6
         }

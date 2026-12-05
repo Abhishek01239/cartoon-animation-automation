@@ -5,6 +5,7 @@ import json, os, re
 from pathlib import Path
 from typing import Any
 
+import cast as series_cast
 from asset_manager import PROJECT_ROOT, catalog_summary
 from scene_planner import StoryValidationError, validate_story
 
@@ -49,17 +50,23 @@ def _call_groq(messages: list[dict[str, str]], *, model: str, temperature: float
 def _messages(genre: str, duration_seconds: int, catalog: dict, avoid_titles: list[str],
               rl_guidance: str | None, correction: str = "") -> list[dict[str, str]]:
     system = (
-        "You write original family-friendly 3D cartoon stories as strict JSON only. "
-        "Schema: {title, genre, duration_seconds, characters:[{id,name,personality,spec:{age_group,height,girl,skin:[r,g,b],hair:[r,g,b],hair_style,top:[r,g,b],bottom:[r,g,b],shoes:[r,g,b],accessories:[],voice}}], "
+        f"You write episodes of the original family 3D cartoon series '{series_cast.SERIES['title']}' as strict JSON only. "
+        f"Audience: {series_cast.SERIES['audience']}. Write in natural American English (US spelling) that children in "
+        "the US, Canada, the UK and Australia all understand. "
+        f"Tone: {series_cast.SERIES['tone']} "
+        "Every episode is a NEW story with the SAME recurring cast. Use 2-4 of these characters and NO others; keep their personalities consistent:\n"
+        f"{series_cast.prompt_summary()}\n"
+        "Schema: {title, genre, duration_seconds, characters:[{id}], "
         "scenes:[{id, environment, props:[], shots:[{id,type,start,end,actions:[{character,action,from,to,object}]}], "
-        "dialogue:[{speaker,text,emotion,start}]}]}. "
-        "Invent 2-4 BRAND-NEW human characters for every story with new names and a detailed spec each: age_group (child/teen/adult/elder), height 1.2-2.1, girl true/false, skin/hair/top/bottom/shoes as [r,g,b] 0-1 colours, hair_style one of spiky/curly/long/bun/bald/slick/short, accessories from glasses/mustache/headband/flower/hoodie/vest/cardigan/coat/cane/skirt/collar, voice one of boy/girl/elder/villain/narrator. Character ids are lowercase slugs of their names. You may also include dog (loyal dog, actions walk/idle/look only, never speaks). Make every character visually distinct. "
-        "Environments: sunny_park, schoolyard, beach, kitchen, living_room, forest. "
+        "dialogue:[{speaker,text,emotion,start}]}]}. Character ids must be exactly the ids above; the dog never speaks "
+        "and only does walk/idle/look. "
+        f"Settings: {series_cast.SERIES['settings']} Environments: sunny_park, schoolyard, beach, kitchen, living_room, forest. "
         "Shot types: wide_establishing, tracking_side, medium_two_shot, closeup_reaction, over_shoulder, wide_finale, low_angle, object_closeup, reaction. "
         "Actions: walk (with from/to [x,y], x between -6 and 3, y between -1 and 1.5), idle, talk, point, pick_up (object one of golden_key, gift, ball, trophy), unlock (object treasure_chest), wave, look. "
-        "Shots must be contiguous and cover 0 to duration_seconds. First dialogue line starts within 6 seconds (strong hook). "
+        "Shots must be contiguous and cover 0 to duration_seconds. First dialogue line starts within 3 seconds and hooks the viewer with a question or surprise. "
         "Physical realism: people walk about 1 metre per second, so give each walk at least 1 second per metre of distance; never send two characters to the same spot (keep them at least 1 metre apart); one main action per character per shot. "
-        "Include one pick_up for a satisfying payoff (unlock only when the story uses the treasure chest). Dialogue must be natural and advance the story; emotions: happy, surprised, curious, excited, sad, angry, neutral."
+        "Include one pick_up for a satisfying payoff (unlock only when the story uses the treasure chest). End with a warm, funny or clever resolution. "
+        "Dialogue must be short, natural and advance the story; emotions: happy, surprised, curious, excited, sad, angry, neutral."
     )
     user = (f"Genre: {genre}. Duration: {duration_seconds} seconds. Available 3D assets: {catalog_summary(catalog)}. "
             f"Avoid these titles: {avoid_titles}. {rl_guidance or ''} {correction}").strip()

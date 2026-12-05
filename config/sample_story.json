@@ -4,13 +4,13 @@
   "duration_seconds": 30,
   "characters": [
     {
-      "id": "milo",
-      "name": "Milo",
+      "id": "leo",
+      "name": "Leo",
       "personality": "cheerful, curious boy in a red hoodie"
     },
     {
-      "id": "mia",
-      "name": "Mia",
+      "id": "ruby",
+      "name": "Ruby",
       "personality": "smart, observant girl in pink"
     }
   ],
@@ -44,7 +44,7 @@
           },
           "actions": [
             {
-              "character": "milo",
+              "character": "leo",
               "action": "walk",
               "from": [
                 -6,
@@ -56,7 +56,7 @@
               ]
             },
             {
-              "character": "mia",
+              "character": "ruby",
               "action": "walk",
               "from": [
                 -6.8,
@@ -93,7 +93,7 @@
           },
           "actions": [
             {
-              "character": "milo",
+              "character": "leo",
               "action": "walk",
               "from": [
                 -2.6,
@@ -105,7 +105,7 @@
               ]
             },
             {
-              "character": "mia",
+              "character": "ruby",
               "action": "walk",
               "from": [
                 -3.4,
@@ -137,7 +137,7 @@
           },
           "actions": [
             {
-              "character": "mia",
+              "character": "ruby",
               "action": "point",
               "at": [
                 0.5,
@@ -145,7 +145,7 @@
               ]
             },
             {
-              "character": "milo",
+              "character": "leo",
               "action": "look",
               "at": [
                 0.5,
@@ -173,7 +173,7 @@
           },
           "actions": [
             {
-              "character": "milo",
+              "character": "leo",
               "action": "pick_up",
               "object": "golden_key",
               "at": [
@@ -202,7 +202,7 @@
           },
           "actions": [
             {
-              "character": "milo",
+              "character": "leo",
               "action": "walk",
               "from": [
                 -0.4,
@@ -214,7 +214,7 @@
               ]
             },
             {
-              "character": "mia",
+              "character": "ruby",
               "action": "walk",
               "from": [
                 -1.2,
@@ -226,7 +226,7 @@
               ]
             },
             {
-              "character": "milo",
+              "character": "leo",
               "action": "unlock",
               "object": "treasure_chest"
             }
@@ -251,11 +251,11 @@
           },
           "actions": [
             {
-              "character": "milo",
+              "character": "leo",
               "action": "wave"
             },
             {
-              "character": "mia",
+              "character": "ruby",
               "action": "wave"
             }
           ]
@@ -263,31 +263,31 @@
       ],
       "dialogue": [
         {
-          "speaker": "milo",
+          "speaker": "leo",
           "text": "What a perfect day for a walk in the park!",
           "emotion": "happy",
           "start": 5.6
         },
         {
-          "speaker": "mia",
+          "speaker": "ruby",
           "text": "Wait... look! Something shiny on the path!",
           "emotion": "surprised",
           "start": 11.0
         },
         {
-          "speaker": "milo",
+          "speaker": "leo",
           "text": "It's a golden key! I wonder what it opens.",
           "emotion": "curious",
           "start": 15.6
         },
         {
-          "speaker": "mia",
+          "speaker": "ruby",
           "text": "Try the old treasure chest by the tree!",
           "emotion": "excited",
           "start": 20.8
         },
         {
-          "speaker": "milo",
+          "speaker": "leo",
           "text": "It opened! We found the treasure!",
           "emotion": "happy",
           "start": 26.0
