@@ -350,6 +350,18 @@ def load_model_character(cid: str, spec: dict, path: str):
     targets = rig_legs_ik(cid, arm)
     if arm.get("face_kind") == "parts":
         face = _parts_face(arm)
+    elif arm.get("face_kind") == "shapekeys":
+        face = {"kind": "shapekeys", "keys": {}}
+        for ch, lst in json.loads(arm.get("face_keys", "{}")).items():
+            blocks = []
+            for on, kn in lst:
+                o = bpy.data.objects.get(on)
+                if o is not None and o.data.shape_keys and kn in o.data.shape_keys.key_blocks:
+                    blocks.append(o.data.shape_keys.key_blocks[kn])
+            if blocks:
+                face["keys"][ch] = blocks
+    elif arm.get("face_kind") == "none":
+        face = {"kind": "none"}
     else:
         face = {"kind": "shader", "nodes": body.data.materials[0].node_tree.nodes}
     hands = {s: bpy.data.objects.get(f"{cid}_hand.{s}") for s in ("L", "R")}

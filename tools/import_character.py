@@ -502,8 +502,11 @@ def build_parts_character(cid, cfg, frame):
     bpy.context.view_layer.objects.active = join[0]
     bpy.ops.object.join()
     body = bpy.context.view_layer.objects.active
-    arm_w = lower_tpose_arms(body, cfg)
-    cfg = dict(cfg); cfg["joints"] = {**cfg["joints"], **tpose_joints(cfg)}
+    cfg = dict(cfg)
+    arm_w = None
+    if cfg.get("tpose"):                             # T-pose: lower the arms, they get their own bones
+        arm_w = lower_tpose_arms(body, cfg)
+        cfg["joints"] = {**cfg["joints"], **tpose_joints(cfg)}
     for o in [body] + keep:                          # into the rig frame
         bm = bmesh.new(); bm.from_mesh(o.data)
         for v in bm.verts:
@@ -513,7 +516,7 @@ def build_parts_character(cid, cfg, frame):
             poly.use_smooth = True
     body.name = cid + "_body"
     arm = build_rig(cid, cfg, frame)
-    skin_weights(body, arm, cfg, frame, arm_weights=[w if w else None for w in arm_w])
+    skin_weights(body, arm, cfg, frame, arm_weights=[w if w else None for w in arm_w] if arm_w else None)
     names = {"eyes": [], "jaw": []}
     for o in keep:
         bpy.ops.object.select_all(action="DESELECT"); o.select_set(True)

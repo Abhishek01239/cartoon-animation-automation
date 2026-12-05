@@ -253,8 +253,52 @@ def _bake_parts_face(face, plan, frames):
             jaw.keyframe_insert("location", frame=f)
 
 
+def shape_key_values(c):
+    """FacePlan sample -> values for the standard shape-key channels (ARKit-style faces)."""
+    clamp = lambda v: max(0.0, min(1.0, v))
+    raise_, tilt, smile = c["brow_raise"], c["brow_tilt"], c.get("smile", 0.0)
+    look_x, look_y = c["look"]
+    jaw = clamp((c["mouth_open"] - 0.62) / 0.65)
+    narrow = clamp((1.0 - c["mouth_width"]) / 0.4)          # rounded lips: o, u, w
+    v = {
+        "blink": clamp(c["blink"]), "blink_L": clamp(c["blink"]), "blink_R": clamp(c["blink"]),
+        "wide_L": clamp((c["eye_scale"] - 1.0) * 3.0), "wide_R": clamp((c["eye_scale"] - 1.0) * 3.0),
+        "jaw": 0.55 * jaw,
+        "smile": clamp(smile) * (1 - 0.5 * jaw), "smile_L": clamp(smile) * (1 - 0.5 * jaw),
+        "smile_R": clamp(smile) * (1 - 0.5 * jaw),
+        "frown": clamp(-smile), "frown_L": clamp(-smile), "frown_R": clamp(-smile),
+        "pucker": 0.6 * narrow, "funnel": 0.4 * narrow * jaw,
+        "brow_up": clamp(raise_ / 0.03 + max(0.0, -tilt) * 1.5),
+        "brow_outer_L": clamp(raise_ / 0.035), "brow_outer_R": clamp(raise_ / 0.035),
+        "brow_down": clamp(-raise_ / 0.02 + max(0.0, tilt) * 1.4),
+        "brow_down_L": clamp(-raise_ / 0.02 + max(0.0, tilt) * 1.4),
+        "brow_down_R": clamp(-raise_ / 0.02 + max(0.0, tilt) * 1.4),
+        # look_x > 0: towards the character's left -> left eye looks out, right eye looks in
+        "look_out_L": clamp(look_x / 0.6) * 0.6, "look_in_R": clamp(look_x / 0.6) * 0.6,
+        "look_in_L": clamp(-look_x / 0.6) * 0.6, "look_out_R": clamp(-look_x / 0.6) * 0.6,
+        "look_up_L": clamp(look_y / 0.3) * 0.5, "look_up_R": clamp(look_y / 0.3) * 0.5,
+        "look_down_L": clamp(-look_y / 0.35) * 0.5, "look_down_R": clamp(-look_y / 0.35) * 0.5,
+    }
+    return v
+
+
+def _bake_shapekey_face(face, plan, frames):
+    """Models with their own face shape keys: drive blink, jaw, smile, brows and eye look."""
+    for f in frames:
+        vals = shape_key_values(plan.sample((f - 1) / FPS))
+        for ch, blocks in face["keys"].items():
+            v = vals.get(ch, 0.0)
+            for kb in blocks:
+                kb.value = v
+                kb.keyframe_insert("value", frame=f)
+
+
 def bake_face(face, plan, frames):
     """Key a face_motion.FacePlan on the given frames (every rendered frame)."""
+    if face.get("kind") == "none":
+        return None
+    if face.get("kind") == "shapekeys":
+        return _bake_shapekey_face(face, plan, frames)
     if face.get("kind") == "shader":
         return _bake_shader_face(face, plan, frames)
     if face.get("kind") == "parts":

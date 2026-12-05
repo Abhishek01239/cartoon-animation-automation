@@ -10,12 +10,12 @@ import math, random, zlib
 from functools import lru_cache
 
 FPS = 30
-# emotion -> (brow raise m, brow tilt rad, resting mouth open, eye scale)
+# emotion -> (brow raise m, brow tilt rad, resting mouth open, eye scale, smile -1..1)
 EXPRESSIONS = {
-    "neutral": (0.0, 0.0, 0.25, 1.0), "happy": (0.012, 0.0, 0.45, 1.0),
-    "surprised": (0.035, 0.0, 1.0, 1.25), "curious": (0.02, 0.35, 0.4, 1.05),
-    "excited": (0.03, 0.0, 0.8, 1.15), "sad": (-0.015, -0.3, 0.15, 0.9),
-    "angry": (-0.02, 0.5, 0.3, 0.9), "scared": (0.03, 0.2, 0.7, 1.2),
+    "neutral": (0.0, 0.0, 0.25, 1.0, 0.25), "happy": (0.012, 0.0, 0.45, 1.0, 0.8),
+    "surprised": (0.035, 0.0, 1.0, 1.25, 0.0), "curious": (0.02, 0.35, 0.4, 1.05, 0.2),
+    "excited": (0.03, 0.0, 0.8, 1.15, 0.9), "sad": (-0.015, -0.3, 0.15, 0.9, -0.6),
+    "angry": (-0.02, 0.5, 0.3, 0.9, -0.4), "scared": (0.03, 0.2, 0.7, 1.2, -0.3),
 }
 EXPRESSION_BLEND = 0.3     # s to move from one expression to the next
 BLINK_CLOSE, BLINK_HOLD, BLINK_OPEN = 0.06, 0.04, 0.11
@@ -149,7 +149,7 @@ class FacePlan:
         return (prev[1] + (cur[1] - prev[1]) * a, prev[2] + (cur[2] - prev[2]) * a)
 
     def sample(self, t: float) -> dict:
-        raise_, tilt, rest_mouth, eye_scale = self.expression(t)
+        raise_, tilt, rest_mouth, eye_scale, smile = self.expression(t)
         w, talk_open, width = self.speech(t)
         rest = 0.35 + rest_mouth
         return {
@@ -157,7 +157,7 @@ class FacePlan:
             "eye": eye_scale * (1.0 - 0.88 * self.blink(t)),
             "mouth_open": rest + (talk_open - rest) * w,
             "mouth_width": 1.0 + (width - 1.0) * w,
-            "blink": self.blink(t), "eye_scale": eye_scale, "look": self.look(t),
+            "blink": self.blink(t), "eye_scale": eye_scale, "look": self.look(t), "smile": smile,
         }
 
 
