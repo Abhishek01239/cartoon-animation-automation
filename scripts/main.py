@@ -31,6 +31,7 @@ from video_editor import combine, make_thumbnail
 from youtube_publisher import publish_video
 
 import cast as series_cast
+import library
 VOICE_PROFILE_BY_CHARACTER = dict(series_cast.VOICE_PROFILES)
 
 def log(stage: str, message: str) -> None:
@@ -136,7 +137,10 @@ def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
     pool, pool_reason = series_cast.story_pool(str(settings.get("story", {}).get("cast", "models")))
     log("cast", pool_reason)
     catalog["characters"] = pool
-    write_json({"pool": pool, "reason": pool_reason}, work_dir / "cast_pool.json")
+    assets = library.story_assets()
+    log("library", f"backgrounds: {', '.join(assets['environments'])}; objects: {', '.join(assets['objects'])}; "
+                   f"set props: {', '.join(assets['props']) or 'none'}")
+    write_json({"pool": pool, "reason": pool_reason, "assets": assets}, work_dir / "cast_pool.json")
 
     duration_seconds = 60  # every production is a 60-second Short
     generated = not (args.story_file or args.sample_story)
@@ -158,7 +162,7 @@ def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
             log("story", f"Generating {story_genre} 3D story with Groq (attempt {attempt}/{attempts})")
             story = generate_story(genre=story_genre, duration_seconds=duration_seconds, catalog=catalog,
                                    settings=settings, avoid_titles=_load_history(work_dir), rl_guidance=rl_guidance,
-                                   pool=pool)
+                                   pool=pool, assets=assets)
             log("cast", "Groq cast: " + ", ".join(c["id"] for c in story["characters"]))
         write_json(story, work_dir / "story.json")
 

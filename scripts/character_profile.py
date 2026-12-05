@@ -10,6 +10,9 @@ role in the family series, personality, voice and height that match how it looks
 The answer is saved in config/cast.json once, so the character keeps its name in
 every episode.
 
+Props and backgrounds from the Inbox (config/library.json) are profiled the same way: a short
+name and description, and for props their real height and whether a child can carry one.
+
 Run: python3 scripts/character_profile.py   (needs GROQ_API_KEY; private_assets/ checked out)
 """
 from __future__ import annotations
@@ -116,6 +119,79 @@ def _groq(messages: list, model: str) -> dict:
     return json.loads(m.group(0) if m else text)
 
 
+def asset_prompt(kind: str, entry: dict, report: dict) -> str:
+    facts = {"id": entry["id"], "uploaded_file_name": report.get("source"), **{
+        k: v for k, v in report.get("checks", {}).items() if k in ("dimensions_m", "interior", "size_m")}}
+    if kind == "props":
+        return ("You catalogue 3D props for a family cartoon. The image shows one prop from three sides "
+                f"(its model units may be wrong, so judge size from what it is). Facts: {json.dumps(facts)}\n"
+                "Return JSON only: {\"name\": short everyday name (2-3 words, lowercase), \"description\": one "
+                "sentence a story writer can use, \"height_m\": its real height in metres, \"pickable\": true if a "
+                "child can carry it in one hand}")
+    return ("You catalogue 3D sets for a family cartoon. The image shows a set from the story camera (a grey "
+            f"1.2 m figure stands where characters walk), a closer view and a top view. Facts: {json.dumps(facts)}\n"
+            "Return JSON only: {\"name\": short place name (2-4 words, lowercase), \"description\": one sentence "
+            "describing the place for a story writer, \"outdoor\": true or false}")
+
+
+def ask_asset(prompt: str, sheet: Path | None) -> dict:
+    url = _image_data_url(sheet) if sheet else None
+    if url:
+        for model in VISION_MODELS:
+            try:
+                out = _groq([{"role": "user", "content": [{"type": "text", "text": prompt},
+                                                          {"type": "image_url", "image_url": {"url": url}}]}], model)
+                out["_from"] = f"check sheet ({model})"
+                return out
+            except Exception as exc:
+                log(f"vision model failed: {exc}")
+    out = _groq([{"role": "user", "content": prompt + "\n(No image: decide from the file name.)"}], TEXT_MODEL)
+    out["_from"] = "file name only"
+    return out
+
+
+def clean_asset(kind: str, ans: dict, entry: dict) -> dict:
+    name = re.sub(r"[^a-z0-9' -]", "", str(ans.get("name") or "").lower()).strip()[:40] or entry["id"].replace("_", " ")
+    out = {"name": name, "description": str(ans.get("description") or name).strip()[:200],
+           "profiled_from": ans.get("_from", "")}
+    if kind == "props":
+        h = float(ans.get("height_m") or 0) or 0.5
+        out["height_m"] = round(max(0.03, min(12.0, h)), 2)
+        out["pickable"] = bool(ans.get("pickable")) and out["height_m"] <= 0.6
+    else:
+        out["outdoor"] = bool(ans.get("outdoor")) if "outdoor" in ans else not entry.get("interior", False)
+    return out
+
+
+def profile_library() -> list[str]:
+    """Name and describe new props / backgrounds; returns the ids changed."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import library
+    data = library.load()
+    changed = []
+    for kind, folder in (("props", "Props"), ("backgrounds", "Backgrounds")):
+        for aid, entry in library.available(kind, data=data).items():
+            if entry.get("profiled_from"):
+                continue
+            base = PRIVATE / folder / aid
+            rep = base / f"{aid}_report.json"
+            report = json.loads(rep.read_text(encoding="utf-8")) if rep.is_file() else {}
+            sheet = base / f"{aid}_check.png"
+            try:
+                p = clean_asset(kind, ask_asset(asset_prompt(kind, entry, report), sheet if sheet.is_file() else None), entry)
+            except Exception as exc:
+                log(f"{aid}: could not profile ({exc}); keeping the placeholder for now")
+                continue
+            entry.update(p)
+            changed.append(aid)
+            log(f"{kind[:-1]} {aid} -> {p['name']}: {p['description']}"
+                + (f" ({p['height_m']} m{', pickable' if p['pickable'] else ''})" if kind == "props" else
+                   f" ({'outdoor' if p['outdoor'] else 'indoor'})"))
+    if changed:
+        library.save(data)
+    return changed
+
+
 def ask(facts: dict, sheet: Path | None, cast: dict) -> dict:
     prompt = _prompt(facts, cast)
     url = _image_data_url(sheet) if sheet else None
@@ -163,6 +239,7 @@ def main() -> int:
     cast = json.loads(CAST_PATH.read_text(encoding="utf-8"))
     todo = [c for c in cast["characters"] if needs_profile(c)
             and (PRIVATE.parent / c["look"].get("model", "_none_")).is_file()]
+    assets = profile_library()
     if not todo:
         log("every character with a model already has a name and role")
         return 0

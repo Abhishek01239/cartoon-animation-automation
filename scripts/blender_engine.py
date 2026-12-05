@@ -24,6 +24,8 @@ from camera_plan import camera_track
 from face_motion import face_plans
 
 import cast as series_cast
+import library
+LIB = library.load()
 
 def cast_spec(cid: str) -> dict:
     """Builder spec for a recurring cast member (config/cast.json is the source of truth)."""
@@ -669,10 +671,106 @@ ENVIRONMENT_BUILDERS = {
     "forest": build_forest_scenery,
 }
 
+# ---------------------------------------------------------------------------
+# The channel's own models (config/library.json; files in the private assets repo)
+# ---------------------------------------------------------------------------
+def _append(path: str, prefix: str):
+    blend = Path(__file__).resolve().parent.parent / path
+    with bpy.data.libraries.load(str(blend), link=False) as (src, dst):
+        dst.objects = [n for n in src.objects if n.startswith(prefix)]
+    out = []
+    for o in dst.objects:
+        if o is not None:
+            bpy.context.collection.objects.link(o); out.append(o)
+    return out
+
+
+def load_library_background(bid: str):
+    """The whole set from a background model (already placed on the stage by tools/auto_asset.py)."""
+    entry = LIB["backgrounds"][bid]
+    objs = _append(entry["file"], f"lib_bg_{bid}_")
+    print(f"[engine] background {bid}: {len(objs)} objects")
+    return []                                   # no procedural clouds
+
+
+def background_outdoor(env_name: str) -> bool:
+    entry = LIB["backgrounds"].get(env_name)
+    if entry is not None:
+        return bool(entry.get("outdoor", not entry.get("interior", False)))
+    return env_name not in ("kitchen", "living_room")
+
+
+def load_library_prop(pid: str, name: str):
+    """One copy of a prop at its real height (library height_m), standing at the origin."""
+    entry = LIB["props"][pid]
+    objs = [o for o in _append(entry["file"], f"lib_prop_{pid}") if o.name.split(".")[0] == f"lib_prop_{pid}"]
+    if not objs:
+        raise RuntimeError(f"prop {pid}: nothing to load from {entry['file']}")
+    o = objs[0]
+    o.name = name
+    sc = library.prop_scale(entry)
+    o.scale = (sc, sc, sc)
+    return o, entry
+
+
+def _floor_ok(x, y, half_x, half_y, height):
+    """Floor at z~0 under the footprint and nothing standing there up to `height`."""
+    dg = bpy.context.evaluated_depsgraph_get(); sc = bpy.context.scene
+    for dx, dy in ((0, 0), (half_x, half_y), (-half_x, half_y), (half_x, -half_y), (-half_x, -half_y)):
+        hit, loc, *_ = sc.ray_cast(dg, Vector((x + dx, y + dy, 6.0)), Vector((0, 0, -1)), distance=7.0)
+        if not hit or abs(loc.z) > 0.12:
+            return False
+        up, *_ = sc.ray_cast(dg, Vector((x + dx, y + dy, 0.06)), Vector((0, 0, 1)), distance=max(0.3, height))
+        if up:
+            return False
+    return True
+
+
+def place_set_props(prop_ids, skip=None):
+    """Dress the set with library props behind the walking lane (characters walk at y < 1.5)."""
+    xs = [-5.8, -2.9, 0.2, 3.0, -7.6, 5.2, -1.4, 1.6]
+    placed = []
+    taken = []
+    bpy.context.view_layer.update()
+    for n, pid in enumerate([p for p in prop_ids if p in LIB["props"] and p != skip][:4]):
+        try:
+            o, entry = load_library_prop(pid, f"lib_set_{pid}_{n}")
+        except Exception as exc:
+            print(f"[engine] prop {pid} skipped: {exc}"); continue
+        size = entry.get("built_size") or [0.5, 0.5, entry.get("built_height", 0.5)]
+        k = library.prop_scale(entry)
+        hx, hy, h = size[0] * k / 2, size[1] * k / 2, size[2] * k
+        o.location = (0, 0, -100); bpy.context.view_layer.update()      # out of its own way
+        spot = None
+        for x in xs:
+            for y in [2.15 + hy + 0.25 * i for i in range(12)]:
+                if any(abs(x - tx) < hx + thx + 0.3 and abs(y - ty) < hy + thy + 0.3 for tx, ty, thx, thy in taken):
+                    continue
+                if _floor_ok(x, y, hx, hy, h):
+                    spot = (x, y); break
+            if spot:
+                break
+        if spot is None:
+            print(f"[engine] no free floor for prop {pid}: left out")
+            bpy.data.objects.remove(o, do_unlink=True); continue
+        o.location = (spot[0], spot[1], 0.0)
+        o.rotation_euler = (0, 0, 0.35 * ((n % 3) - 1))
+        taken.append((spot[0], spot[1], hx, hy))
+        placed.append(o)
+        bpy.context.view_layer.update()
+    return placed
+
+
 def build_prop(prop_name, gold):
     """Ground prop at KEY_POS plus a small hand version; returns (group, hand_group)."""
     group = empty("PropGround", (KEY_POS[0], KEY_POS[1], 0.1))
     hand = empty("PropHand", (0, 0, 0))
+    if prop_name in LIB["props"]:
+        o, _entry = load_library_prop(prop_name, f"lib_pick_{prop_name}")
+        o.location = (KEY_POS[0], KEY_POS[1], 0.0)
+        bpy.context.view_layer.update()
+        obj_parent(o, group)
+        return group, hand
     if prop_name == "gift":
         red = mat("gift", (0.92, 0.15, 0.35), 0.45)
         b = box("GiftBox", (KEY_POS[0], KEY_POS[1], 0.16), (0.16, 0.16, 0.14), red); obj_parent(b, group)
@@ -949,7 +1047,10 @@ def main():
     chars = {c["id"]: make_character(c["id"], _spec_for(c)) for c in story.get("characters", []) if c["id"] != "dog"}
     dog = build_dog() if "dog" in story_char_ids else None
     env_name = story["scenes"][0].get("environment", "sunny_park")
-    clouds = ENVIRONMENT_BUILDERS.get(env_name, build_park_scenery)()
+    if env_name in LIB["backgrounds"]:
+        clouds = load_library_background(env_name)
+    else:
+        clouds = ENVIRONMENT_BUILDERS.get(env_name, build_park_scenery)()
     prop_name = "golden_key"; with_chest = False; picker = next(iter(CHARACTERS))
     for shot in shots:
         for action in shot.get("actions", []):
@@ -959,9 +1060,11 @@ def main():
                 with_chest = True
     env = build_props(prop_name, with_chest)
     env["clouds"] = clouds
+    set_props = [p for sc_ in story["scenes"] for p in sc_.get("props", [])]
+    env["set_props"] = place_set_props(list(dict.fromkeys(set_props)), skip=prop_name)
 
     # Look: one shadow-casting sun + sky fill, organic set dressing, filmic grade.
-    outdoor = env_name not in ("kitchen", "living_room")
+    outdoor = background_outdoor(env_name)
     look_dev.configure_render(scene, outdoor)
     look_dev.build_world(scene, outdoor)
     look_dev.build_lights(scene, outdoor)

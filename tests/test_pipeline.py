@@ -404,3 +404,87 @@ class TestCharacterProfile(unittest.TestCase):
             self.assertLessEqual(out["look"]["height"], 1.95)
             self.assertTrue(out["profiled_from"])
             self.assertFalse(cp.needs_profile(out))          # never re-profiled
+
+
+class TestOwnLibrary(unittest.TestCase):
+    """Props and backgrounds from the private Inbox: listed here, models only in the private repo."""
+
+    def _lib(self, td):
+        import library
+        td = Path(td)
+        for rel in ("private_assets/Props/car/car.blend", "private_assets/Props/sofa/sofa.blend",
+                    "private_assets/Backgrounds/room/room.blend"):
+            (td / rel).parent.mkdir(parents=True, exist_ok=True); (td / rel).write_bytes(b"x")
+        data = {"props": {
+            "car": {"file": "private_assets/Props/car/car.blend", "built_height": 26.5, "height_m": 0.2,
+                    "pickable": True, "description": "a red toy car"},
+            "sofa": {"file": "private_assets/Props/sofa/sofa.blend", "built_height": 0.8, "height_m": 0.9,
+                     "pickable": True},                         # too big to carry, whatever the answer said
+            "gone": {"file": "private_assets/Props/gone/gone.blend", "pickable": True, "height_m": 0.1}},
+            "backgrounds": {"room": {"file": "private_assets/Backgrounds/room/room.blend",
+                                     "description": "a cozy room", "interior": True}}}
+        return library.story_assets(td, data), data
+
+    def test_story_assets_use_own_models_first(self):
+        import library
+        with tempfile.TemporaryDirectory() as td:
+            a, data = self._lib(td)
+            self.assertEqual(a["environments"], ["room"])
+            self.assertEqual(a["objects"], ["car"])
+            self.assertEqual(a["props"], ["car", "sofa"])              # "gone" has no model file here
+            self.assertAlmostEqual(library.prop_scale(data["props"]["car"]), 0.2 / 26.5)
+        empty = library.story_assets("/nonexistent", {"props": {}, "backgrounds": {}})
+        self.assertIn("sunny_park", empty["environments"])
+        self.assertIn("golden_key", empty["objects"])
+
+    def test_validator_and_prompt_follow_the_library(self):
+        import groq_story
+        with tempfile.TemporaryDirectory() as td:
+            a, _ = self._lib(td)
+            story = load_story_file(Path(__file__).resolve().parent.parent / "config" / "sample_story.json")
+            ids = [c["id"] for c in story["characters"]]
+            bad = json.loads(json.dumps(story))
+            with self.assertRaises(StoryValidationError):          # built-in park is not one of the sets
+                validate_story(bad, allowed=ids, assets=a)
+            good = json.loads(json.dumps(story))
+            for sc in good["scenes"]:
+                sc["environment"] = "room"; sc["props"] = ["sofa", "made_up"]
+                for sh in sc["shots"]:
+                    for act in sh.get("actions", []):
+                        if act.get("action") == "pick_up":
+                            act["object"] = "car"
+            out = validate_story(good, allowed=ids, assets=a)
+            self.assertEqual(out["scenes"][0]["props"], ["sofa"])
+            system = groq_story._messages("comedy", 60, {}, [], None, pool=ids, assets=a)[0]["content"]
+            self.assertIn("room (a cozy room)", system)
+            self.assertIn("car (a red toy car)", system)
+            self.assertIn("Set dressing", system)
+            self.assertNotIn("golden_key", system)
+
+    def test_inbox_ids_and_kinds(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+        import import_private_models as imp
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            self.assertEqual(imp.id_for(d / "cartoon_Young-Boy_v2.fbx", set()), "young_boy")
+            self.assertEqual(imp.id_for(d / "leo.blend", {"leo"}), "leo")             # replaces Leo's model
+            self.assertEqual(imp.id_for(d / "Toy Car.glb", {"toy_car"}), "toy_car")   # same name: replaced
+            self.assertEqual(imp.id_for(d / "model.glb", set()), "character")
+            old = imp.INBOX
+            imp.INBOX = d / "Inbox"
+            try:
+                for rel in ("Characters/tom.glb", "Props/car.zip", "Backgrounds/room", "loose.fbx",
+                            "Props/README.md", "Props/bad.fbx.error.txt"):
+                    p = imp.INBOX / rel; p.parent.mkdir(parents=True, exist_ok=True)
+                    p.mkdir() if "." not in p.name else p.write_bytes(b"x")
+                got = sorted((k, p.name) for k, p in imp.items())
+                self.assertEqual(got, [("background", "room"), ("character", "loose.fbx"),
+                                       ("character", "tom.glb"), ("prop", "car.zip")])
+            finally:
+                imp.INBOX = old
+
+    def test_library_points_only_at_private_files(self):
+        import library
+        for kind in ("props", "backgrounds"):
+            for aid, e in library.load()[kind].items():
+                self.assertTrue(e["file"].startswith("private_assets/"), aid)

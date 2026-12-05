@@ -16,6 +16,7 @@ SHOT_TYPES = {"wide_establishing", "tracking_side", "medium_two_shot", "closeup_
               "over_shoulder", "wide_finale", "low_angle", "object_closeup", "reaction"}
 ACTION_TYPES = {"walk", "idle", "talk", "point", "pick_up", "unlock", "wave", "look"}
 import cast as series_cast
+import library
 CHARACTER_IDS = set(series_cast.ALL_IDS)          # recurring cast only (config/cast.json)
 HUMAN_IDS = set(series_cast.HUMAN_IDS)
 ENVIRONMENTS = {"sunny_park", "schoolyard", "beach", "kitchen", "living_room", "forest"}
@@ -31,8 +32,19 @@ def _require(cond: bool, msg: str) -> None:
     if not cond:
         raise StoryValidationError(msg)
 
-def validate_story(story: dict[str, Any], allowed: set[str] | list[str] | None = None) -> dict[str, Any]:
-    """Check a story; `allowed` limits the characters (e.g. to those with 3D models)."""
+def validate_story(story: dict[str, Any], allowed: set[str] | list[str] | None = None,
+                   assets: dict | None = None) -> dict[str, Any]:
+    """Check a story; `allowed` limits the characters (e.g. to those with 3D models) and `assets`
+    (library.story_assets()) the backgrounds and objects. Without `assets` the built-ins and any
+    library model that is here are accepted."""
+    if assets is None:
+        lib = library.load()
+        envs = ENVIRONMENTS | set(library.available("backgrounds", data=lib))
+        props_here = library.available("props", data=lib)
+        objects = set(library.BUILT_IN_OBJECTS) | {k for k, v in props_here.items() if library.pickable(v)}
+        known_props = set(props_here)
+    else:
+        envs, objects, known_props = set(assets["environments"]), set(assets["objects"]), set(assets["props"])
     for field in ("title", "genre", "characters", "scenes", "duration_seconds"):
         _require(field in story, f"story missing {field}")
     _require(story["genre"] in GENRES, f"genre must be one of {sorted(GENRES)}")
@@ -53,7 +65,9 @@ def validate_story(story: dict[str, Any], allowed: set[str] | list[str] | None =
     duration = float(story["duration_seconds"])
     _require(duration >= 15, "duration_seconds must be at least 15")
     for scene in story["scenes"]:
-        _require(scene.get("environment") in ENVIRONMENTS, f"environment must be one of {sorted(ENVIRONMENTS)}")
+        _require(scene.get("environment") in envs, f"environment must be one of {sorted(envs)}")
+        # set dressing: unknown names are dropped (never fatal), known library props kept
+        scene["props"] = [x for x in scene.get("props", []) if isinstance(x, str) and x in known_props]
         _require(scene.get("shots"), "scene needs shots")
         last_end = 0.0
         for shot in scene["shots"]:
@@ -65,6 +79,9 @@ def validate_story(story: dict[str, Any], allowed: set[str] | list[str] | None =
                 _require(action.get("character") in char_ids, "action character must be a story character")
                 _require(action.get("character") != "dog" or action.get("action") in ("walk", "idle", "look"), "dog actions are walk/idle/look only")
                 _require(action.get("action") in ACTION_TYPES, f"unknown action {action.get('action')}")
+                if action.get("action") == "pick_up":
+                    _require(action.get("object", "golden_key") in objects,
+                             f"pick_up object must be one of {sorted(objects)}")
         for line in scene.get("dialogue", []):
             _require(line.get("speaker") in human_ids, "dialogue speaker must be a human story character")
             _require(bool(str(line.get("text", "")).strip()), "dialogue text required")

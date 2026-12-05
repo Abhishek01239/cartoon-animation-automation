@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import cast as series_cast
+import library
 from asset_manager import PROJECT_ROOT, catalog_summary
 from scene_planner import StoryValidationError, validate_story
 
@@ -59,9 +60,27 @@ def _cast_rule(pool: list[str]) -> str:
             "personalities consistent:\n")
 
 
+def _asset_rules(assets: dict) -> str:
+    def notes(ids, d):
+        return "; ".join(f"{i} ({d[i]})" if d.get(i) and d[i] != i else i for i in ids)
+    if assets["own_backgrounds"]:
+        env = ("Environments (the channel's own 3D sets; use exactly one of these ids for every scene): "
+               + notes(assets["environments"], assets["environment_notes"]) + ". ")
+    else:
+        env = f"Environments: {', '.join(assets['environments'])}. "
+    obj = ("pick_up (object one of: " + notes(assets["objects"], assets["object_notes"]) + ")")
+    props = ""
+    if assets["props"]:
+        props = ("Set dressing: each scene may list up to 4 of the channel's own 3D props in its props array "
+                 "(ids only): " + notes(assets["props"], assets["prop_notes"]) + ". Build the story around them. ")
+    return env, obj, props
+
+
 def _messages(genre: str, duration_seconds: int, catalog: dict, avoid_titles: list[str],
-              rl_guidance: str | None, correction: str = "", pool: list[str] | None = None) -> list[dict[str, str]]:
+              rl_guidance: str | None, correction: str = "", pool: list[str] | None = None,
+              assets: dict | None = None) -> list[dict[str, str]]:
     pool = sorted(pool or series_cast.ALL_IDS)
+    env_rule, obj_rule, prop_rule = _asset_rules(assets or library.story_assets())
     system = (
         f"You write episodes of the original family 3D cartoon series '{series_cast.SERIES['title']}' as strict JSON only. "
         f"Audience: {series_cast.SERIES['audience']}. Write in natural American English (US spelling) that children in "
@@ -74,10 +93,10 @@ def _messages(genre: str, duration_seconds: int, catalog: dict, avoid_titles: li
         "scenes:[{id, environment, props:[], shots:[{id,type,start,end,actions:[{character,action,from,to,object}]}], "
         "dialogue:[{speaker,text,emotion,start}]}]}. List in characters only the ones you cast; ids must be exactly the ids above; the dog never speaks "
         "and only does walk/idle/look. "
-        f"Settings: {series_cast.SERIES['settings']} Environments: sunny_park, schoolyard, beach, kitchen, living_room, forest. "
+        f"Settings: {series_cast.SERIES['settings']} {env_rule}{prop_rule}"
         "Scene style reference (original scenes only, never copy reference characters): warm storybook 3D; cozy wooden cottage interiors with bookshelves, fireplace, armchair, rugs and lived-in props; sunlit forest/garden exteriors with lush trees, fences, flowers and dirt paths; rich saturated colours and clear cinematic depth. "
         "Shot types: wide_establishing, tracking_side, medium_two_shot, closeup_reaction, over_shoulder, wide_finale, low_angle, object_closeup, reaction. "
-        "Actions: walk (with from/to [x,y], x between -6 and 3, y between -1 and 1.5), idle, talk, point, pick_up (object one of golden_key, gift, ball, trophy), unlock (object treasure_chest), wave, look. "
+        f"Actions: walk (with from/to [x,y], x between -6 and 3, y between -1 and 1.5), idle, talk, point, {obj_rule}, unlock (object treasure_chest), wave, look. "
         "Shots must be contiguous and cover 0 to duration_seconds. First dialogue line starts within 3 seconds and hooks the viewer with a question or surprise. "
         "Physical realism: people walk about 1 metre per second, so give each walk at least 1 second per metre of distance; never send two characters to the same spot (keep them at least 1 metre apart); one main action per character per shot. "
         "Include one pick_up for a satisfying payoff (unlock only when the story uses the treasure chest). End with a warm, funny or clever resolution. "
@@ -89,19 +108,21 @@ def _messages(genre: str, duration_seconds: int, catalog: dict, avoid_titles: li
 
 def generate_story(*, genre: str, duration_seconds: int, catalog: dict, settings: dict,
                    avoid_titles: list[str] | None = None, rl_guidance: str | None = None,
-                   pool: list[str] | None = None) -> dict:
-    """Write a story that casts only characters from `pool` (default: the whole cast)."""
+                   pool: list[str] | None = None, assets: dict | None = None) -> dict:
+    """Write a story that casts only characters from `pool` (default: the whole cast) and uses the
+    backgrounds / props in `assets` (default: library.story_assets())."""
+    assets = assets or library.story_assets()
     groq = (settings or {}).get("groq", {})
     model = os.environ.get("GROQ_MODEL") or groq.get("model") or DEFAULT_MODEL
     endpoint = groq.get("endpoint") or DEFAULT_ENDPOINT
     correction = ""
     last_error: Exception | None = None
     for _ in range(2):
-        text = _call_groq(_messages(genre, duration_seconds, catalog, avoid_titles or [], rl_guidance, correction, pool),
+        text = _call_groq(_messages(genre, duration_seconds, catalog, avoid_titles or [], rl_guidance, correction, pool, assets),
                           model=model, temperature=float(groq.get("temperature", 0.85)),
                           max_tokens=int(groq.get("max_tokens", 7000)), endpoint=endpoint)
         try:
-            story = validate_story(_extract_json(text), allowed=pool)
+            story = validate_story(_extract_json(text), allowed=pool, assets=assets)
             story["duration_seconds"] = duration_seconds
             return story
         except Exception as exc:
