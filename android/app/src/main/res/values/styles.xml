@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#FF6B3D</color>
+    <color name="brand_dark">#E0522A</color>
+    <color name="ink">#1F2340</color>
+    <color name="soft">#F4F1FF</color>
+    <color name="ok">#2E9E5B</color>
+    <color name="bad">#D64545</color>
+    <style name="AppTheme" parent="android:Theme.Material.Light.DarkActionBar">
+        <item name="android:colorPrimary">@color/brand</item>
+        <item name="android:colorPrimaryDark">@color/brand_dark</item>
+        <item name="android:colorAccent">@color/brand</item>
+        <item name="android:windowBackground">@color/soft</item>
+    </style>
+</resources>

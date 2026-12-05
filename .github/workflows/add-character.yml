@@ -1,0 +1,123 @@
+name: Add character
+
+# Started by the Cartoon Studio app (or by hand from the Actions tab):
+# the uploaded model is rigged, given a face, checked and added to the cast and
+# to assets/ANIMATION_LIBRARY/Characters/<id>/, then committed back.
+on:
+  workflow_dispatch:
+    inputs:
+      character_id:
+        description: "Character id (existing: leo, ruby, maya, grandpa_joe — or a new name)"
+        required: true
+      asset_id:
+        description: "Release asset id of the uploaded model (set by the app)"
+        required: false
+        default: ""
+      url:
+        description: "…or a download link (Google Drive / Dropbox / direct)"
+        required: false
+        default: ""
+      name:
+        description: "Display name (new characters)"
+        required: false
+        default: ""
+      role:
+        description: "Role in the stories, e.g. Leo's best friend"
+        required: false
+        default: ""
+      personality:
+        description: "Personality (new characters)"
+        required: false
+        default: ""
+      voice:
+        description: "Voice: boy, girl, girl2, elder, narrator, villain, monster, ghost, animal"
+        required: false
+        default: ""
+      age:
+        description: "Age"
+        required: false
+        default: ""
+      height:
+        description: "Height in metres (e.g. 1.35)"
+        required: false
+        default: ""
+      request_id:
+        description: "Set by the app to find this run"
+        required: false
+        default: ""
+  push:
+    paths:
+      - "characters_inbox/**"
+
+run-name: "Add character ${{ inputs.character_id || 'from inbox' }} ${{ inputs.request_id }}"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: character-inbox
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blender and tools
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq blender xvfb unar python3-numpy libegl1 libgl1 libglx-mesa0 libgl1-mesa-dri
+
+      - name: Rig, face, materials, checks
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IN_ID: ${{ inputs.character_id }}
+          IN_ASSET: ${{ inputs.asset_id }}
+          IN_URL: ${{ inputs.url }}
+          IN_NAME: ${{ inputs.name }}
+          IN_ROLE: ${{ inputs.role }}
+          IN_VOICE: ${{ inputs.voice }}
+          IN_PERSONALITY: ${{ inputs.personality }}
+          IN_AGE: ${{ inputs.age }}
+          IN_HEIGHT: ${{ inputs.height }}
+        run: |
+          set -e
+          if [ "${{ github.event_name }}" = "push" ]; then
+            python3 tools/character_inbox.py --scan
+          else
+            args=(--id "$IN_ID" --name "$IN_NAME" --role "$IN_ROLE" --voice "$IN_VOICE" --personality "$IN_PERSONALITY" --age "$IN_AGE" --height "$IN_HEIGHT")
+            if [ -n "$IN_ASSET" ]; then
+              python3 tools/character_inbox.py --release-asset "$IN_ASSET" "${args[@]}"
+            elif [ -n "$IN_URL" ]; then
+              python3 tools/character_inbox.py --url "$IN_URL" "${args[@]}"
+            else
+              echo "Give asset_id or url"; exit 1
+            fi
+          fi
+
+      - name: Tests still pass with the new cast
+        run: |
+          python3 -m pip install -q pytest
+          python3 -m pytest -q tests
+
+      - name: Commit to the library
+        run: |
+          git config user.name "cartoon-studio-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A assets/ANIMATION_LIBRARY/Characters assets/metadata/registry.json config/cast.json characters_inbox || true
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "Add character ${{ inputs.character_id || 'from inbox' }} (automatic import)"
+          for i in 1 2 3 4; do
+            git pull --rebase -q && git push && break
+            sleep $((i * 5))
+          done
+
+      - name: Keep the check sheet
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: character-check
+          path: assets/ANIMATION_LIBRARY/Characters/*/*_check.png
+          if-no-files-found: ignore

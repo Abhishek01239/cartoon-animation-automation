@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/scroll" android:layout_width="match_parent" android:layout_height="match_parent">
+<LinearLayout android:orientation="vertical" android:padding="16dp"
+    android:layout_width="match_parent" android:layout_height="wrap_content">
+
+    <TextView android:text="Add a character to your cartoon" android:textSize="22sp" android:textStyle="bold"
+        android:textColor="@color/ink" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+    <TextView android:id="@+id/repoLine" android:textSize="13sp" android:textColor="#6B6F8C"
+        android:layout_marginBottom="12dp" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+
+    <!-- 1. model file -->
+    <LinearLayout android:orientation="vertical" android:background="@drawable/card" android:padding="14dp"
+        android:layout_marginBottom="12dp" android:layout_width="match_parent" android:layout_height="wrap_content">
+        <TextView android:text="1 · 3D model" android:textStyle="bold" android:textColor="@color/ink" android:textSize="16sp"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+        <TextView android:text="zip / rar / 7z, or .blend .glb .fbx .obj — any size. Rigged models with face shapes work best."
+            android:textSize="13sp" android:textColor="#6B6F8C" android:layout_marginBottom="8dp"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+        <Button android:id="@+id/pick" android:text="Choose file" android:textColor="#FFFFFF" android:background="@drawable/button"
+            android:layout_width="match_parent" android:layout_height="48dp"/>
+        <TextView android:id="@+id/fileInfo" android:text="No file chosen" android:textColor="@color/ink"
+            android:layout_marginTop="8dp" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+    </LinearLayout>
+
+    <!-- 2. who is it -->
+    <LinearLayout android:orientation="vertical" android:background="@drawable/card" android:padding="14dp"
+        android:layout_marginBottom="12dp" android:layout_width="match_parent" android:layout_height="wrap_content">
+        <TextView android:text="2 · Character" android:textStyle="bold" android:textColor="@color/ink" android:textSize="16sp"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+        <Spinner android:id="@+id/target" android:layout_marginTop="6dp"
+            android:layout_width="match_parent" android:layout_height="48dp"/>
+        <EditText android:id="@+id/name" android:hint="Name (e.g. Tom)" android:inputType="textPersonName|textCapWords"
+            android:layout_width="match_parent" android:layout_height="wrap_content"/>
+        <EditText android:id="@+id/role" android:hint="Role (e.g. Leo's best friend from school)" android:inputType="textCapSentences"
+            android:layout_width="match_parent" android:layout_height="wrap_content"/>
+        <EditText android:id="@+id/personality" android:hint="Personality (optional)" android:inputType="textCapSentences|textMultiLine"
+            android:layout_width="match_parent" android:layout_height="wrap_content"/>
+        <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content">
+            <Spinner android:id="@+id/voice" android:layout_weight="1" android:layout_width="0dp" android:layout_height="48dp"/>
+            <EditText android:id="@+id/age" android:hint="Age" android:inputType="number" android:layout_weight="0.6"
+                android:layout_width="0dp" android:layout_height="wrap_content"/>
+            <EditText android:id="@+id/height" android:hint="Height m" android:inputType="numberDecimal" android:layout_weight="0.8"
+                android:layout_width="0dp" android:layout_height="wrap_content"/>
+        </LinearLayout>
+    </LinearLayout>
+
+    <Button android:id="@+id/send" android:text="Send to animation library" android:textColor="#FFFFFF" android:textSize="16sp"
+        android:background="@drawable/button" android:layout_width="match_parent" android:layout_height="56dp"/>
+
+    <!-- 3. progress + result -->
+    <LinearLayout android:id="@+id/progressCard" android:orientation="vertical" android:background="@drawable/card" android:padding="14dp"
+        android:layout_marginTop="12dp" android:visibility="gone" android:layout_width="match_parent" android:layout_height="wrap_content">
+        <TextView android:id="@+id/stage" android:textStyle="bold" android:textColor="@color/ink" android:textSize="16sp"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+        <ProgressBar android:id="@+id/bar" style="@android:style/Widget.Material.ProgressBar.Horizontal" android:max="1000"
+            android:layout_marginTop="6dp" android:layout_width="match_parent" android:layout_height="wrap_content"/>
+        <TextView android:id="@+id/log" android:textSize="13sp" android:textColor="#3C4060" android:fontFamily="monospace"
+            android:layout_marginTop="6dp" android:layout_width="match_parent" android:layout_height="wrap_content"/>
+        <HorizontalScrollView android:layout_marginTop="8dp" android:layout_width="match_parent" android:layout_height="wrap_content">
+            <ImageView android:id="@+id/sheet" android:adjustViewBounds="true" android:visibility="gone"
+                android:layout_width="wrap_content" android:layout_height="320dp"/>
+        </HorizontalScrollView>
+        <Button android:id="@+id/openRun" android:text="Open on GitHub" android:visibility="gone"
+            android:layout_width="match_parent" android:layout_height="wrap_content"/>
+    </LinearLayout>
+</LinearLayout>
+</ScrollView>

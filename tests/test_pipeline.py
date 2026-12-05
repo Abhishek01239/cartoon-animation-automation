@@ -156,7 +156,7 @@ class Test3DPipeline(unittest.TestCase):
         from video_editor import combine
         with tempfile.TemporaryDirectory() as td:
             work = Path(td); frames = work / "frames"; frames.mkdir()
-            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "gradients=s=90x160:r=30:d=6.04:speed=0.03",
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "gradients=s=90x160:r=30:d=6.04:speed=0.03:seed=7",
                             "-q:v", "3", str(frames / "frame_%04d.jpg")], check=True)
             music, line = work / "music.wav", work / "line.wav"
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=220:d=6", str(music)], check=True)
