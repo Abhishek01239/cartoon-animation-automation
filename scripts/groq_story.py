@@ -58,6 +58,7 @@ def _messages(genre: str, duration_seconds: int, catalog: dict, avoid_titles: li
         "Shot types: wide_establishing, tracking_side, medium_two_shot, closeup_reaction, over_shoulder, wide_finale, low_angle, object_closeup, reaction. "
         "Actions: walk (with from/to [x,y], x between -6 and 3, y between -1 and 1.5), idle, talk, point, pick_up (object one of golden_key, gift, ball, trophy), unlock (object treasure_chest), wave, look. "
         "Shots must be contiguous and cover 0 to duration_seconds. First dialogue line starts within 6 seconds (strong hook). "
+        "Physical realism: people walk about 1 metre per second, so give each walk at least 1 second per metre of distance; never send two characters to the same spot (keep them at least 1 metre apart); one main action per character per shot. "
         "Include one pick_up for a satisfying payoff (unlock only when the story uses the treasure chest). Dialogue must be natural and advance the story; emotions: happy, surprised, curious, excited, sad, angry, neutral."
     )
     user = (f"Genre: {genre}. Duration: {duration_seconds} seconds. Available 3D assets: {catalog_summary(catalog)}. "

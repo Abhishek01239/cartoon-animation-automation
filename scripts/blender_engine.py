@@ -15,9 +15,11 @@ sys.path.insert(0, str(SCRIPT_DIR))
 import bpy
 from mathutils import Vector
 import character_animation
-from character_animation import (F, key_bone, key_obj, walk_cycle, idle, talk_gesture,
-                                 point_at, bend_pickup, wave, set_expression, blink,
-                                 lip_sync, move_along)
+import look_dev
+from character_animation import (F, key_bone, key_obj, set_expression, blink, lip_sync, move_along)
+from physics_motion import (Motion, PERSONAL_SPACE, separate_target, detour_path, frame_of,
+                            lerp_angle, wrap_angle, smoothstep, lerp, clamp_to_walk_area,
+                            choreograph, REST_YAW, CHEST_POS)
 
 CHARACTERS = {
     "milo": {"name": "Milo", "height": 1.85, "skin": (1.0, 0.76, 0.58), "hair": (0.25, 0.12, 0.05),
@@ -87,6 +89,16 @@ def cyl(name, loc, radius, depth, material, rot=(0, 0, 0), verts=20):
     o = bpy.context.active_object; o.name = name
     return finish(o, material)
 
+def capsule(name, loc, r_bottom, r_top, height, material, depth_scale=1.0):
+    """Soft rounded body part (a subdivided tapered cylinder), e.g. a shirt or shorts."""
+    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=1.0, depth=height, location=loc)
+    o = bpy.context.active_object; o.name = name
+    for v in o.data.vertices:
+        r = r_top if v.co.z > 0 else r_bottom
+        v.co.x *= r * depth_scale; v.co.y *= r
+    sub = o.modifiers.new("soft", "SUBSURF"); sub.levels = 2; sub.render_levels = 2
+    return finish(o, material)
+
 def cone(name, loc, r1, r2, depth, material, rot=(0, 0, 0), verts=20):
     bpy.ops.mesh.primitive_cone_add(vertices=verts, radius1=r1, radius2=r2, depth=depth, location=loc, rotation=rot)
     o = bpy.context.active_object; o.name = name
@@ -127,6 +139,8 @@ BONES = [
     ("shin.L", (0, 0.14, 0.44), (0, 0.14, 0.10), "thigh.L"),
     ("thigh.R", (0, -0.13, 0.80), (0, -0.14, 0.44), "hips"),
     ("shin.R", (0, -0.14, 0.44), (0, -0.14, 0.10), "thigh.R"),
+    ("foot.L", (0, 0.14, 0.10), (0.17, 0.14, 0.03), "shin.L"),
+    ("foot.R", (0, -0.14, 0.10), (0.17, -0.14, 0.03), "shin.R"),
 ]
 
 def build_character(cid: str, spec: dict):
@@ -138,6 +152,7 @@ def build_character(cid: str, spec: dict):
     white = mat(cid + "_white", (0.98, 0.98, 0.98), 0.3)
     black = mat(cid + "_black", (0.03, 0.03, 0.05), 0.3)
     pink = mat(cid + "_cheek", (1.0, 0.55, 0.65), 0.5)
+    iris_mat = mat(cid + "_iris", spec.get("iris", (0.30, 0.17, 0.08)), 0.2)
 
     arm_data = bpy.data.armatures.new(cid + "_rig")
     arm = bpy.data.objects.new(cid + "_rig", arm_data)
@@ -147,13 +162,15 @@ def build_character(cid: str, spec: dict):
     for name, head, tail, parent in BONES:
         b = arm_data.edit_bones.new(name)
         b.head = head; b.tail = tail
-        if parent: b.parent = arm_data.edit_bones[parent]
+        if parent:
+            b.parent = arm_data.edit_bones[parent]
+            b.use_connect = name.startswith(("forearm", "shin"))
     bpy.ops.object.mode_set(mode="OBJECT")
 
     parts = {}
-    parts["torso"] = sphere(cid + "_torso", (0, 0, 1.06), (0.24, 0.30, 0.34), top)
+    parts["torso"] = capsule(cid + "_torso", (0, 0, 1.07), 0.20, 0.27, 0.40, top, depth_scale=0.78)
     bone_parent(parts["torso"], arm, "spine")
-    parts["hips"] = sphere(cid + "_hips", (0, 0, 0.78), (0.22, 0.26, 0.18), bottom)
+    parts["hips"] = capsule(cid + "_hips", (0, 0, 0.80), 0.25, 0.22, 0.22, bottom, depth_scale=0.8)
     bone_parent(parts["hips"], arm, "hips")
     if spec.get("skirt"):
         skirt = cone(cid + "_skirt", (0, 0, 0.66), 0.34, 0.17, 0.38, bottom)
@@ -163,10 +180,10 @@ def build_character(cid: str, spec: dict):
     collar = torus(cid + "_collar", (0.02, 0, 1.30), 0.13, 0.035, top, rot=(0, 0, 0))
     bone_parent(collar, arm, "spine")
     if spec.get("hoodie"):
-        pocket = box(cid + "_pocket", (0.22, 0, 0.92), (0.03, 0.13, 0.09), top, bevel=0.01)
+        pocket = box(cid + "_pocket", (0.165, 0, 0.93), (0.02, 0.12, 0.075), top, bevel=0.01)
         bone_parent(pocket, arm, "spine")
         for side, sy in (("L", 0.05), ("R", -0.05)):
-            string = cyl(cid + "_string" + side, (0.23, sy, 1.16), 0.012, 0.16, accent)
+            string = cyl(cid + "_string" + side, (0.175, sy, 1.17), 0.01, 0.14, accent)
             bone_parent(string, arm, "spine")
     if spec.get("flower"):
         center = sphere(cid + "_flower_c", (0.245, 0, 1.12), (0.02, 0.035, 0.035), mat(cid + "_flc", (1.0, 0.85, 0.2), 0.4))
@@ -221,17 +238,20 @@ def build_character(cid: str, spec: dict):
         bone_parent(bow, arm, "head")
     else:
         for i, (hx, hy, hz) in enumerate([(0.10, -0.10, 1.80), (0.12, 0.02, 1.84), (0.08, 0.13, 1.79)]):
-            tuft = cone(cid + f"_tuft{i}", (hx, hy, hz), 0.09, 0.01, 0.20, hair, rot=(0, -0.3, 0))
+            tuft = sphere(cid + f"_tuft{i}", (hx, hy, hz - 0.03), (0.12, 0.09, 0.07), hair)
+            tuft.rotation_euler = (0, -0.5, 0.3 * (i - 1))
             bone_parent(tuft, arm, "head")
 
     face = {}
     for side, sy in (("L", 0.10), ("R", -0.10)):
-        eye = sphere(cid + "_eye" + side, (0.24, sy, 1.58), (0.05, 0.075, 0.09), white)
+        eye = sphere(cid + "_eye" + side, (0.235, sy, 1.58), (0.055, 0.08, 0.095), white)
         obj_parent(eye, head_mesh); face[f"eye{side}"] = eye; face[f"eye{side}_scale"] = tuple(eye.scale)
-        pupil = sphere(cid + "_pupil" + side, (0.275, sy, 1.58), (0.02, 0.035, 0.05), black)
-        obj_parent(pupil, head_mesh)
-        hl = sphere(cid + "_hl" + side, (0.285, sy - 0.015, 1.605), (0.008, 0.012, 0.012), white)
-        obj_parent(hl, head_mesh)
+        iris = sphere(cid + "_iris" + side, (0.268, sy, 1.575), (0.02, 0.046, 0.058), iris_mat)
+        obj_parent(iris, eye)          # children of the eye: they close with it when blinking
+        pupil = sphere(cid + "_pupil" + side, (0.282, sy, 1.575), (0.012, 0.024, 0.032), black)
+        obj_parent(pupil, eye)
+        hl = sphere(cid + "_hl" + side, (0.29, sy - 0.016, 1.60), (0.006, 0.012, 0.012), white)
+        obj_parent(hl, eye)
         if spec["girl"]:
             lash = box(cid + "_lash" + side, (0.26, sy + (0.06 if side == "L" else -0.06), 1.665), (0.015, 0.05, 0.012), black, bevel=0)
             obj_parent(lash, head_mesh)
@@ -259,26 +279,35 @@ def build_character(cid: str, spec: dict):
     if spec.get("coat"):
         coat = cone(cid + "_coat", (0, 0, 0.85), 0.34, 0.24, 0.75, top)
         bone_parent(coat, arm, "hips")
-    mouth = sphere(cid + "_mouth", (0.245, 0, 1.42), (0.025, 0.07, 0.03), black)
+    mouth = sphere(cid + "_mouth", (0.245, 0, 1.42), (0.025, 0.07, 0.03), mat(cid + "_mouthm", (0.32, 0.06, 0.07), 0.4))
     obj_parent(mouth, head_mesh); face["mouth"] = mouth; face["mouth_scale"] = tuple(mouth.scale)
 
     hands = {}
     for side, sy in (("L", 1), ("R", -1)):
-        ua = cyl(cid + "_uarm" + side, (0, sy * 0.35, 1.11), 0.065, 0.28, top)
+        ua = sphere(cid + "_uarm" + side, (0, sy * 0.34, 1.11), (0.072, 0.072, 0.17), top)
         bone_parent(ua, arm, f"upper_arm.{side}")
-        fa = cyl(cid + "_farm" + side, (0, sy * 0.39, 0.85), 0.055, 0.27, skin)
+        fa = sphere(cid + "_farm" + side, (0, sy * 0.39, 0.85), (0.058, 0.058, 0.16), skin)
         bone_parent(fa, arm, f"forearm.{side}")
-        hand = sphere(cid + "_hand" + side, (0, sy * 0.40, 0.70), (0.075, 0.075, 0.075), skin)
+        hand = sphere(cid + "_hand" + side, (0.01, sy * 0.40, 0.68), (0.06, 0.045, 0.075), skin)
+        thumb = sphere(cid + "_thumb" + side, (0.055, sy * 0.385, 0.70), (0.022, 0.022, 0.04), skin)
+        obj_parent(thumb, hand)
         bone_parent(hand, arm, f"forearm.{side}"); hands[side] = hand
-        th = cyl(cid + "_thigh" + side, (0, sy * 0.135, 0.62), 0.075, 0.38, bottom)
+        th = sphere(cid + "_thigh" + side, (0, sy * 0.135, 0.62), (0.09, 0.09, 0.22), bottom)
         bone_parent(th, arm, f"thigh.{side}")
         shin_mat = skin if spec.get("skirt") else bottom
-        sh = cyl(cid + "_shin" + side, (0, sy * 0.14, 0.27), 0.06, 0.36, shin_mat)
+        sh = sphere(cid + "_shin" + side, (0, sy * 0.14, 0.27), (0.072, 0.072, 0.2), shin_mat)
         bone_parent(sh, arm, f"shin.{side}")
-        shoe = box(cid + "_shoe" + side, (0.06, sy * 0.14, 0.05), (0.16, 0.09, 0.06), shoes)
-        bone_parent(shoe, arm, f"shin.{side}")
-        sole = box(cid + "_sole" + side, (0.06, sy * 0.14, 0.015), (0.17, 0.095, 0.02), white, bevel=0.01)
-        bone_parent(sole, arm, f"shin.{side}")
+        shoe = sphere(cid + "_shoe" + side, (0.07, sy * 0.14, 0.055), (0.17, 0.085, 0.065), shoes)
+        bone_parent(shoe, arm, f"foot.{side}")
+        sole = box(cid + "_sole" + side, (0.07, sy * 0.14, 0.012), (0.165, 0.08, 0.012), white, bevel=0.01)
+        bone_parent(sole, arm, f"foot.{side}")
+        # Joint caps keep elbows and knees closed when they bend (no gaps between limb parts).
+        knee = sphere(cid + "_knee" + side, (0, sy * 0.14, 0.44), (0.068, 0.068, 0.068), shin_mat if spec.get("skirt") else bottom)
+        bone_parent(knee, arm, f"shin.{side}")
+        elbow = sphere(cid + "_elbow" + side, (0, sy * 0.38, 0.98), (0.058, 0.058, 0.058), top)
+        bone_parent(elbow, arm, f"forearm.{side}")
+        shoulder = sphere(cid + "_shoulder" + side, (0, sy * 0.30, 1.22), (0.08, 0.08, 0.08), top)
+        bone_parent(shoulder, arm, f"upper_arm.{side}")
 
     if spec.get("cane"):
         cane = cyl(cid + "_cane", (0.10, -0.44, 0.35), 0.018, 0.70, mat(cid + "_cane_m", (0.35, 0.20, 0.10), 0.5))
@@ -287,7 +316,37 @@ def build_character(cid: str, spec: dict):
         bone_parent(handle, arm, "forearm.R")
     scale = spec["height"] / 1.85
     arm.scale = (scale, scale, scale)
-    return {"arm": arm, "face": face, "hands": hands, "head_mesh": head_mesh}
+    targets = rig_legs_ik(cid, arm)
+    return {"arm": arm, "face": face, "hands": hands, "head_mesh": head_mesh, "scale": scale, "targets": targets}
+
+def rig_legs_ik(cid: str, arm):
+    """Two-bone IK legs: world-space foot targets drive the legs, so planted feet stay put.
+
+    The foot bone copies the target's rotation so the sole stays flat on the ground,
+    and a pole in front of each knee makes knees always bend forward.
+    """
+    targets = {}
+    for side, sy in (("L", 0.14), ("R", -0.14)):
+        tgt = empty(f"{cid}_foot_tgt.{side}", (0, sy, 0.10))
+        tgt.rotation_mode = "XYZ"
+        pole = empty(f"{cid}_knee_pole.{side}", (1.2, sy, 0.45))
+        pole.parent = arm
+        pole.location = (1.2, sy, 0.45)
+        shin = arm.pose.bones[f"shin.{side}"]
+        ik = shin.constraints.new("IK")
+        ik.target = tgt; ik.pole_target = pole; ik.pole_angle = math.radians(-90)
+        ik.chain_count = 2; ik.use_tail = True; ik.use_stretch = False
+        foot = arm.pose.bones[f"foot.{side}"]
+        # Child holding the foot bone's rest orientation: the parent target then only
+        # carries yaw (facing) and pitch (toe-off / heel strike).
+        orient = empty(f"{cid}_foot_orient.{side}")
+        orient.parent = tgt
+        orient.rotation_mode = "QUATERNION"
+        orient.rotation_quaternion = foot.bone.matrix_local.to_quaternion()
+        cr = foot.constraints.new("COPY_ROTATION")
+        cr.target = orient; cr.target_space = "WORLD"; cr.owner_space = "WORLD"
+        targets[side] = tgt
+    return targets
 
 def _nature_detail_v2():
     """Extra ground life for v2 plans: grass tufts, stones, leaf clusters, distant trees."""
@@ -656,6 +715,177 @@ def set_visibility(obj, visible: bool, seconds: float):
         o.keyframe_insert("hide_render", frame=F(seconds))
         o.keyframe_insert("hide_viewport", frame=F(seconds))
 
+# ---------------------------------------------------------------------------
+# Physics-based choreography, baking and camera
+# ---------------------------------------------------------------------------
+def _key_pose_bone(arm, name, frame, rot=None, loc=None):
+    pb = arm.pose.bones[name]
+    if rot is not None:
+        pb.rotation_mode = "XYZ"; pb.rotation_euler = rot
+        pb.keyframe_insert("rotation_euler", frame=frame)
+    if loc is not None:
+        pb.location = loc; pb.keyframe_insert("location", frame=frame)
+
+def bake_motion(ch, motion, frames):
+    """Key root, IK foot targets, hips and upper body for the frames being rendered."""
+    arm = ch["arm"]; sc = ch["scale"]; tg = ch["targets"]
+    for f in frames:
+        t = (f - 1) / FPS
+        s = motion.sample(t)
+        x, y, yaw = s["root"]
+        arm.location = (x, y, 0.0); arm.rotation_euler = (0, 0, yaw)
+        arm.keyframe_insert("location", frame=f); arm.keyframe_insert("rotation_euler", frame=f)
+        for side in ("L", "R"):
+            fx, fy, fz, fyaw, pitch = s["feet"][side]
+            o = tg[side]; o.location = (fx, fy, fz); o.rotation_euler = (0, pitch, fyaw)
+            o.keyframe_insert("location", frame=f); o.keyframe_insert("rotation_euler", frame=f)
+        # hips bone: local Y is up, local Z points to the character's right
+        _key_pose_bone(arm, "hips", f, loc=(0.0, -s["hip_drop"] / sc, -s["hip_shift"] / sc))
+        bend, twist = s["spine"]
+        _key_pose_bone(arm, "spine", f, rot=(0.0, twist, bend))
+        pitch, turn = s["head"]
+        _key_pose_bone(arm, "head", f, rot=(0.0, turn, -pitch))
+        for bone in ("upper_arm.L", "upper_arm.R", "forearm.L", "forearm.R"):
+            _key_pose_bone(arm, bone, f, rot=tuple(s[bone]))
+
+# Framing per shot type: (distance, camera height, lens mm, target height, f-stop)
+FRAMING = {
+    "wide_establishing": (9.0, 2.6, 24, 1.0, 8.0), "wide_finale": (7.0, 2.2, 24, 1.0, 8.0),
+    "tracking_side": (4.6, 1.45, 28, 1.05, 4.0), "medium_two_shot": (3.8, 1.45, 30, 1.1, 4.0),
+    "reaction": (3.0, 1.45, 34, 1.2, 3.2), "over_shoulder": (2.5, 1.7, 30, 0.9, 3.2),
+    "low_angle": (3.0, 0.55, 26, 1.25, 4.0), "closeup_reaction": (2.4, 1.5, 40, 1.45, 2.4),
+    "object_closeup": (1.3, 0.75, 45, 0.25, 2.0),
+}
+MAX_SIDE_SWING = math.radians(40)   # camera stays on the scenery side (looking roughly +Y)
+
+def _azimuth_for(typ, pts, yaws):
+    """Direction from subject to camera. Two-shots sit perpendicular to the line between
+    the characters (180-degree rule) so nobody hides behind anyone; singles favour the face."""
+    base = -math.pi / 2
+    if len(pts) >= 2 and typ not in ("wide_establishing", "wide_finale"):
+        dx = pts[1][0] - pts[0][0]; dy = pts[1][1] - pts[0][1]
+        if math.hypot(dx, dy) > 0.2:
+            perp = math.atan2(dy, dx) - math.pi / 2
+            if math.cos(wrap_angle(perp - base)) < 0:
+                perp += math.pi
+            base = perp
+    elif len(pts) == 1 and typ in ("closeup_reaction", "reaction", "medium_two_shot"):
+        base = lerp_angle(yaws[0], base, 0.5)
+    d = wrap_angle(base + math.pi / 2)
+    return -math.pi / 2 + max(-MAX_SIDE_SWING, min(MAX_SIDE_SWING, d))
+
+def bake_camera(cam, target, cam_data, shots, motions, frames, width, height):
+    """Camera follows the action smoothly (damped), cuts cleanly between shots,
+    and backs off far enough to keep every acting character in frame."""
+    portrait = height > width
+    sensor_w = 36.0 * (width / height if portrait else 1.0)    # sensor fit AUTO: 36 mm on the long side
+    def subjects(shot):
+        ids = []
+        for a in shot.get("actions", []):
+            if a["character"] in motions and a["character"] not in ids:
+                ids.append(a["character"])
+        if len(ids) < 2 and shot.get("type") not in ("closeup_reaction", "object_closeup", "over_shoulder"):
+            ids += [c for c in motions if c not in ids]
+        return ids or list(motions)
+    track = {}
+    step = 1.0 / FPS
+    for shot in shots:
+        s0 = float(shot["start"]); s1 = float(shot["end"]); typ = shot.get("type", "medium_two_shot")
+        dist0, cam_h, lens, tz, fstop = FRAMING.get(typ, FRAMING["medium_two_shot"])
+        ids = subjects(shot)
+        hfov = 2 * math.atan(sensor_w / 2 / lens)
+        smooth = None
+        tm = s0 + 0.6 * (s1 - s0)
+        mid_roots = [motions[c].root_at(tm) for c in ids]
+        az = _azimuth_for(typ, [r[:2] for r in mid_roots], [r[2] for r in mid_roots])   # fixed per shot
+        n = max(1, int(round((s1 - s0) * FPS)))
+        for i in range(n + 1):
+            t = s0 + i * step
+            roots = [motions[c].root_at(t) for c in ids]
+            pts = [r[:2] for r in roots]
+            c = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+            k = 1 - math.exp(-step / 0.5)
+            smooth = c if smooth is None else (smooth[0] + (c[0] - smooth[0]) * k, smooth[1] + (c[1] - smooth[1]) * k)
+            spread = max((math.dist(a, b) for a in pts for b in pts), default=0.0)
+            dist = dist0
+            if typ not in ("closeup_reaction", "object_closeup", "over_shoulder"):
+                dist = max(dist0, (spread / 2 + 0.75) / math.tan(hfov / 2))
+            if typ == "tracking_side":   # gentle dolly across the shot
+                along = (smoothstep(i / n) - 0.5) * 1.2
+                pos_xy = (smooth[0] + math.cos(az) * dist + along, smooth[1] + math.sin(az) * dist)
+            else:
+                pos_xy = (smooth[0] + math.cos(az) * dist, smooth[1] + math.sin(az) * dist)
+            tgt = (smooth[0], smooth[1], tz)
+            if typ == "object_closeup":
+                tgt = (KEY_POS[0], KEY_POS[1], tz)
+                pos_xy = (KEY_POS[0] + math.cos(az) * dist, KEY_POS[1] + math.sin(az) * dist)
+            elif typ == "over_shoulder" and ids:
+                a = motions[ids[0]].root_at(t)
+                look = (CHEST_POS[0], CHEST_POS[1])
+                ang = math.atan2(look[1] - a[1], look[0] - a[0])
+                pos_xy = (a[0] - math.cos(ang) * dist + math.cos(ang - math.pi / 2) * 0.75,
+                          a[1] - math.sin(ang) * dist + math.sin(ang - math.pi / 2) * 0.75)
+                tgt = (look[0], look[1], tz)
+            track[frame_of(t)] = ((pos_xy[0], pos_xy[1], cam_h), tgt, lens, fstop)
+    keys = sorted(track)
+    for f in frames:
+        k = f if f in track else max([x for x in keys if x <= f] or keys[:1])
+        pos, tgt, lens, fstop = track[k]
+        cam.location = pos; cam.keyframe_insert("location", frame=f)
+        target.location = tgt; target.keyframe_insert("location", frame=f)
+        cam_data.lens = lens; cam_data.keyframe_insert("lens", frame=f)
+        cam_data.dof.aperture_fstop = fstop; cam_data.dof.keyframe_insert("aperture_fstop", frame=f)
+    for o in (cam, target, cam_data):
+        set_constant_interpolation(o)
+
+def set_constant_interpolation(idblock, path_prefix=""):
+    """Constant keys: camera cuts and constraint switches happen exactly on the frame."""
+    ad = getattr(idblock, "animation_data", None)
+    action = getattr(ad, "action", None) if ad else None
+    if action is None:
+        return
+    for fc in _action_fcurves(action):
+        if path_prefix and not fc.data_path.startswith(path_prefix):
+            continue
+        for kp in fc.keyframe_points:
+            kp.interpolation = "CONSTANT"
+
+def _action_fcurves(action):
+    try:
+        fcurves = getattr(action, "fcurves", None)
+        if fcurves is not None and not callable(fcurves):
+            yield from fcurves
+            return
+        for layer in getattr(action, "layers", []) or []:
+            for strip in getattr(layer, "strips", []) or []:
+                for bag in getattr(strip, "channelbags", []) or []:
+                    yield from bag.fcurves
+    except Exception:
+        return
+
+def animate_dog(dog, shots, start, duration):
+    """Dog follows its walk actions with eased turns (no instant spins)."""
+    pos = tuple(start); yaw = REST_YAW
+    key_obj(dog["root"], 0, loc=(pos[0], pos[1], 0), rot=(0, 0, yaw))
+    for shot in shots:
+        s0 = float(shot["start"]); s1 = float(shot["end"])
+        for action in shot.get("actions", []):
+            if action["character"] != "dog":
+                continue
+            if action["action"] == "walk":
+                to = clamp_to_walk_area(tuple(action.get("to") or pos))
+                facing = math.atan2(to[1] - pos[1], to[0] - pos[0])
+                key_obj(dog["root"], s0, rot=(0, 0, yaw)); key_obj(dog["root"], s0 + 0.4, rot=(0, 0, facing))
+                key_obj(dog["root"], s0 + 0.4, loc=(pos[0], pos[1], 0))
+                dog_walk(dog, [pos, to], s0 + 0.4, s1)
+                pos, yaw = to, facing
+                key_obj(dog["root"], s1, rot=(0, 0, yaw))
+            else:
+                key_obj(dog["root"], s0, rot=(0, 0, yaw)); key_obj(dog["root"], s0 + 0.5, rot=(0, 0, REST_YAW))
+                yaw = REST_YAW
+                dog_idle(dog, s0, s1)
+    key_obj(dog["root"], duration, loc=(pos[0], pos[1], 0))
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     p = argparse.ArgumentParser()
@@ -667,6 +897,7 @@ def main():
     p.add_argument("--test", action="store_true")
     p.add_argument("--frame-start", type=int, default=0)
     p.add_argument("--frame-end", type=int, default=0)
+    p.add_argument("--debug-camera", default="", help="x,y,z,tx,ty,tz,lens: fixed camera for look-dev checks")
     args = p.parse_args(argv)
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
     audio = json.loads(Path(args.audio).read_text(encoding="utf-8"))
@@ -680,51 +911,11 @@ def main():
         scene.render.engine = "BLENDER_EEVEE_NEXT"
     except Exception:
         scene.render.engine = "BLENDER_EEVEE"
-    eevee = getattr(scene, "eevee", None)
-    if eevee is not None:
-        for attr, val in {"taa_render_samples": 16, "taa_samples": 16, "use_soft_shadows": True, "use_bloom": True, "bloom_threshold": 0.85, "bloom_intensity": 0.25, "use_gtao": True, "gtao_distance": 0.6, "use_ssr": False}.items():
-            if hasattr(eevee, attr):
-                try: setattr(eevee, attr, val)
-                except Exception: pass
     scene.render.resolution_x = args.width; scene.render.resolution_y = args.height
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "JPEG"; scene.render.image_settings.quality = 92
     frames_dir = Path(args.frames_dir); frames_dir.mkdir(parents=True, exist_ok=True)
     scene.render.filepath = str(frames_dir / "frame_"); scene.render.use_file_extension = True
-    world = bpy.data.worlds.new("World"); scene.world = world; world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs[0].default_value = (0.55, 0.78, 1.0, 1)
-    world.node_tree.nodes["Background"].inputs[1].default_value = 0.55
-    # Standard (sRGB) keeps cartoon colours vivid; AgX washed them out in tests.
-    scene.view_settings.view_transform = "Standard"
-    scene.view_settings.exposure = 0.0
-    # compositor grade: gentle saturation + contrast lift for a polished cartoon look
-    try:
-        if bpy.app.version >= (5, 0, 0):
-            tree = bpy.data.node_groups.new("Grade", "CompositorNodeTree")
-            tree.interface.new_socket(name="Image", in_out="INPUT", socket_type="NodeSocketColor")
-            tree.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
-            gin = tree.nodes.new("NodeGroupInput")
-            hsv = tree.nodes.new("ShaderNodeHueSaturation")
-            hsv.inputs["Saturation"].default_value = 1.12
-            hsv.inputs["Value"].default_value = 1.03
-            gout = tree.nodes.new("NodeGroupOutput")
-            tree.links.new(gin.outputs["Image"], hsv.inputs["Color"])
-            tree.links.new(hsv.outputs["Color"], gout.inputs["Image"])
-            scene.compositing_node_group = tree
-        else:
-            scene.use_nodes = True
-            nt = scene.node_tree
-            nt.nodes.clear()
-            rl = nt.nodes.new("CompositorNodeRLayers")
-            hsv = nt.nodes.new("CompositorNodeHueSat")
-            hsv.inputs["Saturation"].default_value = 1.12
-            hsv.inputs["Value"].default_value = 1.03
-            comp = nt.nodes.new("CompositorNodeComposite")
-            nt.links.new(rl.outputs["Image"], hsv.inputs["Image"])
-            nt.links.new(hsv.outputs["Image"], comp.inputs["Image"])
-    except Exception:
-        scene.render.use_compositing = False  # grade is optional; never block rendering
-
     story_char_ids = [c["id"] for c in story.get("characters", [])]
     character_animation.MOTION_V2 = int(plan.get("motion_version", 1)) >= 2
     def _spec_for(entry):
@@ -758,113 +949,72 @@ def main():
     env = build_props(prop_name, with_chest)
     env["clouds"] = clouds
 
-    sun_data = bpy.data.lights.new("Sun", "SUN"); sun_data.energy = 3.2; sun_data.angle = 0.35
-    sun = bpy.data.objects.new("Sun", sun_data); sun.rotation_euler = (math.radians(48), 0, math.radians(-35))
-    bpy.context.collection.objects.link(sun)
-    area_data = bpy.data.lights.new("Key", "AREA"); area_data.energy = 180; area_data.shape = "DISK"; area_data.size = 5
-    area = bpy.data.objects.new("Key", area_data); area.location = (-3, -5, 6); bpy.context.collection.objects.link(area)
-    rim_data = bpy.data.lights.new("Rim", "AREA"); rim_data.energy = 120; rim_data.shape = "DISK"; rim_data.size = 4
-    rim = bpy.data.objects.new("Rim", rim_data); rim.location = (2, 6, 5); rim.rotation_euler = (math.radians(120), 0, math.radians(180)); bpy.context.collection.objects.link(rim)
+    # Look: one shadow-casting sun + sky fill, organic set dressing, filmic grade.
+    outdoor = env_name not in ("kitchen", "living_room")
+    look_dev.configure_render(scene, outdoor)
+    look_dev.build_world(scene, outdoor)
+    look_dev.build_lights(scene, outdoor)
+    try:
+        look_dev.build_compositor(scene)
+    except Exception as exc:
+        print(f"[look] compositor grade skipped: {exc}")
+        scene.render.use_compositing = False
+    look_dev.stylize_scene(outdoor)
+    look_dev.stylize_characters(chars)
 
-    cam_data = bpy.data.cameras.new("Cam"); cam_data.lens = 22 if args.height > args.width else 36
+    cam_data = bpy.data.cameras.new("Cam"); cam_data.lens = 28
+    cam_data.sensor_width = 36; cam_data.clip_start = 0.05; cam_data.clip_end = 200
     cam = bpy.data.objects.new("Cam", cam_data); bpy.context.collection.objects.link(cam); scene.camera = cam
     target = empty("CamTarget", (0, 0, 1.1))
     con = cam.constraints.new("TRACK_TO"); con.target = target; con.track_axis = "TRACK_NEGATIVE_Z"; con.up_axis = "UP_Y"
-    prev_cam = None; prev_tgt = None
-    for shot in shots:
-        cam_pos = shot["camera"]["position"]; tgt = shot["camera"]["target"]
-        start = float(shot["start"]); end = float(shot["end"])
-        if prev_cam is not None:
-            key_obj(cam, start - 1 / FPS, loc=tuple(prev_cam)); key_obj(target, start - 1 / FPS, loc=tuple(prev_tgt))
-        key_obj(cam, start, loc=tuple(cam_pos)); key_obj(target, start, loc=tuple(tgt))
-        end_pos = shot["camera"].get("move_to", cam_pos)
-        key_obj(cam, end, loc=tuple(end_pos)); key_obj(target, end, loc=tuple(tgt))
-        prev_cam, prev_tgt = end_pos, tgt
+    cam_data.dof.use_dof = True; cam_data.dof.focus_object = target
 
-    # --- choreography (data-driven from the shot plan) ---
+    # --- choreography: physics-based (planted feet, eased turns, no overlaps) ---
+    frame_lo = max(1, scene.frame_start - 2); frame_hi = min(end_frame + 2, scene.frame_end + 2)
     positions = {cid: START_POSITIONS.get(cid, (-6.0 - 0.4 * i, 0.3 * ((i % 3) - 1))) for i, cid in enumerate(story_char_ids)}
-    for cid, ch in chars.items():
-        key_obj(ch["arm"], 0, loc=(positions[cid][0], positions[cid][1], 0), rot=(0, 0, 0))
+    chor = choreograph(story, shots, audio, {cid: ch["scale"] for cid, ch in chars.items()}, positions, with_chest)
+    motions = chor["motions"]; grab_time = chor["grab_time"]; open_time = chor["open_time"]
+    sparkle_from = chor["sparkle_from"]; picker = chor["picker"] or picker
     if dog is not None:
-        key_obj(dog["root"], 0, loc=(positions["dog"][0], positions["dog"][1], 0), rot=(0, 0, 0))
-    grab_time = None
-    open_time = None
-    sparkle_from = None
-    pickup_intervals = []
-    for shot in shots:
-        s0 = float(shot["start"]); s1 = float(shot["end"])
-        acted = set()
-        for action in shot.get("actions", []):
-            cid = action["character"]; kind = action["action"]
-            if cid == "dog" and dog is not None:
-                acted.add(cid)
-                if kind == "walk":
-                    frm = tuple(action.get("from") or positions[cid])
-                    to = tuple(action.get("to") or positions[cid])
-                    dog_walk(dog, [frm, to], s0, s1)
-                    facing = math.atan2(to[1] - frm[1], to[0] - frm[0])
-                    key_obj(dog["root"], s0, rot=(0, 0, facing)); key_obj(dog["root"], s1, rot=(0, 0, facing))
-                    positions[cid] = to
-                else:
-                    key_obj(dog["root"], s0, rot=(0, 0, -1.15)); key_obj(dog["root"], s1, rot=(0, 0, -1.15))
-                    dog_idle(dog, s0, s1)
-                continue
-            ch = chars[cid]
-            acted.add(cid)
-            if kind == "walk":
-                frm = tuple(action.get("from") or positions[cid])
-                to = tuple(action.get("to") or positions[cid])
-                d = move_along(ch["arm"], [frm, to], s0, s1)
-                walk_cycle(ch["arm"], s0, s1, d)
-                facing = math.atan2(to[1] - frm[1], to[0] - frm[0])
-                key_obj(ch["arm"], s0, rot=(0, 0, facing)); key_obj(ch["arm"], s1, rot=(0, 0, facing))
-                positions[cid] = to
-            elif kind == "point":
-                if sparkle_from is None: sparkle_from = s0
-                key_obj(ch["arm"], s0, rot=(0, 0, -1.15)); key_obj(ch["arm"], s1, rot=(0, 0, -1.15))
-                point_at(ch["arm"], s0 + 0.3, s1 - 0.3)
-            elif kind == "pick_up":
-                if sparkle_from is None: sparkle_from = s0
-                stand = (KEY_POS[0] - 0.5, KEY_POS[1] - 0.1)
-                key_obj(ch["arm"], s0, loc=(positions[cid][0], positions[cid][1], 0), rot=(0, 0, -1.15))
-                key_obj(ch["arm"], s0 + 0.8, loc=(stand[0], stand[1], 0), rot=(0, 0, 0))
-                grab_time = s0 + (s1 - s0) * 0.55
-                bend_pickup(ch["arm"], s0 + 0.8, grab_time, s1 - 0.3)
-                pickup_intervals.append((cid, s0, s1))
-                positions[cid] = stand
-                key_obj(ch["arm"], s1, rot=(0, 0, -1.15))
-            elif kind == "unlock":
-                open_time = s0 + (s1 - s0) * 0.55
-                key_obj(ch["arm"], s0, rot=(0, 0, 0)); key_obj(ch["arm"], s1, rot=(0, 0, -1.15))
-                key_bone(ch["arm"], "upper_arm.R", s0 + 0.5, (0, 0, -1.2))
-                key_bone(ch["arm"], "upper_arm.R", open_time, (0, 0, -1.2))
-                key_bone(ch["arm"], "upper_arm.R", open_time + 0.6, (0, 0, -0.3))
-            elif kind == "wave":
-                key_obj(ch["arm"], s0, rot=(0, 0, -1.15)); key_obj(ch["arm"], s1, rot=(0, 0, -1.15))
-                wave(ch["arm"], s0 + 0.2, s1)
-            else:  # idle / talk / look
-                key_obj(ch["arm"], s0, rot=(0, 0, -1.15)); key_obj(ch["arm"], s1, rot=(0, 0, -1.15))
-                idle(ch["arm"], s0, s1)
-        for cid, ch in chars.items():
-            if cid not in acted:
-                key_obj(ch["arm"], s0, rot=(0, 0, -1.15)); key_obj(ch["arm"], s1, rot=(0, 0, -1.15))
-                idle(ch["arm"], s0, s1)
-    for cid, ch in chars.items():
-        key_obj(ch["arm"], duration, loc=(positions[cid][0], positions[cid][1], 0))
-    if dog is not None:
-        key_obj(dog["root"], duration, loc=(positions["dog"][0], positions["dog"][1], 0))
-        if "dog" not in acted:
-            pass
+        animate_dog(dog, shots, positions["dog"], duration)
 
-    # key pickup swap
-    hand_key = env["prop_hand"]
-    if picker in chars:
-        obj_parent(hand_key, chars[picker]["hands"]["R"])
+    bake_frames = set(range(frame_lo, frame_hi + 1))
     if grab_time is not None:
-        set_visibility(env["key"], True, 0); set_visibility(env["key"], True, grab_time); set_visibility(env["key"], False, grab_time + 0.05)
-        set_visibility(hand_key, False, 0); set_visibility(hand_key, False, grab_time); set_visibility(hand_key, True, grab_time + 0.05)
-    else:
-        set_visibility(hand_key, False, 0)
+        gf = frame_of(grab_time)
+        bake_frames |= {gf - 1, gf, gf + 1}
+    bake_frames = sorted(f for f in bake_frames if 1 <= f <= end_frame + 2)
+    for cid, ch in chars.items():
+        bake_motion(ch, motions[cid], bake_frames)
+    bake_camera(cam, target, cam_data, shots, motions, bake_frames, args.width, args.height)
+    if args.debug_camera:
+        v = [float(x) for x in args.debug_camera.split(",")]
+        for o in (cam, target, cam_data):
+            if o.animation_data: o.animation_data_clear()
+        cam.location = v[0:3]; target.location = v[3:6]; cam_data.lens = v[6] if len(v) > 6 else 35
+
+    # The picked-up prop is ONE object for the whole film: it rests on the ground, the
+    # hand closes on it at the grab frame (Child Of, no jump), and it is carried after.
+    prop = env["key"]
+    set_visibility(env["prop_hand"], False, 0)
+    if grab_time is not None and picker in chars:
+        gf = frame_of(grab_time)
+        hand = chars[picker]["hands"]["R"]
+        scene.frame_set(gf)
+        hpos = hand.matrix_world.translation.copy()
+        shift = (hpos.x - prop.location.x, hpos.y - prop.location.y)
+        prop.location = (hpos.x, hpos.y, prop.location.z)          # rest exactly under the reaching hand
+        env["sparkle"].location = (env["sparkle"].location.x + shift[0], env["sparkle"].location.y + shift[1], env["sparkle"].location.z)
+        bpy.context.view_layer.update()
+        scene.frame_set(gf)
+        child = prop.constraints.new("CHILD_OF"); child.target = hand
+        child.inverse_matrix = hand.matrix_world.inverted()
+        child.influence = 0.0; child.keyframe_insert("influence", frame=gf - 1)
+        child.influence = 1.0; child.keyframe_insert("influence", frame=gf)
+        rest = tuple(prop.location)
+        palm = (hpos.x, hpos.y, max(rest[2], hpos.z - 0.06))
+        key_obj(prop, grab_time, loc=rest)
+        key_obj(prop, grab_time + 0.3, loc=palm)                  # settles into the palm as the hand lifts
+        set_constant_interpolation(prop, "constraints")
     if sparkle_from is not None and grab_time is not None:
         t = sparkle_from
         while t < grab_time:
@@ -875,6 +1025,7 @@ def main():
         set_visibility(env["sparkle"], False, grab_time + 0.2)
     else:
         set_visibility(env["sparkle"], False, 0)
+
     # chest opens
     if open_time is not None and with_chest:
         key_obj(env["lid_pivot"], open_time - 0.3, rot=(0, 0, 0))
@@ -911,9 +1062,6 @@ def main():
     for line in audio["timeline"]:
         ch = chars[line["speaker"]]
         set_expression(ch["face"], line.get("emotion", "neutral"), float(line["start"]))
-        in_pickup = any(cid == line["speaker"] and s0 <= float(line["start"]) <= s1 for cid, s0, s1 in pickup_intervals)
-        if not in_pickup:
-            talk_gesture(ch["arm"], float(line["start"]), float(line["start"]) + float(line["duration"]))
     if open_time is not None:
         for ch in chars.values():
             set_expression(ch["face"], "happy", open_time + 0.3)
@@ -942,6 +1090,8 @@ def main():
         for action in bpy.data.actions:
             for fc in _all_fcurves(action):
                 for kp in fc.keyframe_points:
+                    if kp.interpolation == "CONSTANT":
+                        continue   # camera cuts / constraint switches stay exact
                     kp.interpolation = "BEZIER"
                     kp.handle_left_type = "AUTO_CLAMPED"
                     kp.handle_right_type = "AUTO_CLAMPED"

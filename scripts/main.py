@@ -23,7 +23,8 @@ from lip_sync import probe_duration
 from quality_control import dialogue_overflow, run_qc, write_report
 from render_engine import IncompleteRender, render_all, render_frames
 from rl_feedback import guidance_and_genre, record_upload, refresh_from_analytics, rl_settings
-from scene_planner import build_render_plan, load_json, write_json
+from scene_planner import START_POSITIONS, build_render_plan, load_json, write_json
+from physics_motion import choreograph, validate_motion
 from sound_engine import prepare_audio
 from video_editor import combine, make_thumbnail
 from youtube_publisher import publish_video
@@ -93,6 +94,20 @@ def build_dialogue_timeline(story: dict, work_dir: Path) -> dict:
             index += 1
     return {"timeline": timeline}
 
+DEFAULT_HEIGHTS = {"milo": 1.85, "mia": 1.78, "arjun": 1.95, "sara": 1.88, "grandpa": 1.80,
+                   "grandma": 1.70, "chotu": 1.45, "villain": 2.0}
+
+def physics_check(plan: dict, audio_timeline: dict) -> dict:
+    """Simulate the exact choreography the renderer will use and check it obeys physics."""
+    story = plan["story"]
+    humans = [c for c in story["characters"] if c["id"] != "dog"]
+    scales = {c["id"]: float((c.get("spec") or {}).get("height", DEFAULT_HEIGHTS.get(c["id"], 1.8))) / 1.85 for c in humans}
+    positions = {c["id"]: START_POSITIONS.get(c["id"], (-6.0 - 0.4 * i, 0.3 * ((i % 3) - 1)))
+                 for i, c in enumerate(story["characters"])}
+    with_chest = any(a.get("action") == "unlock" for s in plan["shots"] for a in s.get("actions", []))
+    chor = choreograph(story, plan["shots"], audio_timeline, scales, positions, with_chest)
+    return validate_motion(chor["motions"], float(plan["duration_seconds"]))
+
 def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
     work_dir.mkdir(parents=True, exist_ok=True)
     catalog = scan_library(_path(settings.get("paths", {}).get("asset_library") or "assets/metadata/registry.json"))
@@ -136,15 +151,20 @@ def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
         audio_timeline = build_dialogue_timeline(story, work_dir)
         # Catch dialogue that runs past the end now, before hours of rendering, not in final QC.
         overflow = dialogue_overflow(audio_timeline, float(plan["duration_seconds"]))
-        if not overflow:
+        physics = physics_check(plan, audio_timeline)
+        write_json(physics, work_dir / "physics_report.json")
+        log("physics", f"foot slide {physics['max_foot_slide_m']} m, min gap {physics['min_character_gap_m']} m, "
+                       f"max speed {physics['max_speed_mps']} m/s, max turn {physics['max_turn_rate_rad_s']} rad/s")
+        if not overflow and physics["passed"]:
             break
-        message = f"Dialogue runs {overflow}s past the {plan['duration_seconds']}s video"
+        message = (f"Dialogue runs {overflow}s past the {plan['duration_seconds']}s video" if overflow
+                   else "Physics check failed: " + "; ".join(physics["violations"]))
         if attempt < attempts:
-            log("dialogue", f"{message}; generating a new story")
+            log("prepare", f"{message}; generating a new story")
             continue
         if generated:
             raise RuntimeError(f"{message} after {attempts} stories; not rendering")
-        log("dialogue", f"WARNING: {message}; final QC will fail unless the story is shortened")
+        log("prepare", f"WARNING: {message}")
     if generated:
         _append_history(work_dir, story)
     log("audio", "Preparing music and sound effects")

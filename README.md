@@ -23,6 +23,24 @@ path remains.
 10. `scripts/rl_feedback.py` — Analytics learning loop for future stories
 11. `scripts/youtube_publisher.py` — YouTube upload after QC passes
 
+## Physics and look (applied to every video automatically)
+
+- `scripts/physics_motion.py` turns each story's shot actions into motion that
+  obeys physics: planted feet never slide (footstep planner + IK legs), walking
+  speed and cadence stay human (too-far walks are shortened, never sped up),
+  turns are eased, hips lower only as much as the legs need, characters never
+  overlap or walk through each other (time-aware walk planning with detours or
+  waiting), and a picked-up prop is one object that the hand actually reaches.
+- Before rendering, `main.py` simulates the exact choreography and writes
+  `temp/physics_report.json`; a story that fails (foot slide, overlap, speed,
+  snap turns, dialogue overflow) is replaced by a new story, up to 3 tries.
+- `scripts/look_dev.py` gives every scene the same professional look: one
+  shadow-casting sun with sky fill (no double shadows), contact shadows and AO,
+  organic foliage, varied ground, grass and flowers, distant hills, depth of
+  field, motion blur, distance haze and a warm film grade.
+- The camera follows the action smoothly, keeps two-shots on one side of the
+  characters (180-degree rule) and backs off to keep everyone in frame.
+
 3D assets are tracked in `assets/metadata/registry.json` with explicit
 statuses; only `READY_FOR_BLENDER` assets are used. A reference image is never
 treated as a finished 3D model.

@@ -9,7 +9,7 @@ from comfyui_refs import build_workflow
 from render_engine import remove_partial_frames
 from quality_control import dialogue_overflow, run_qc
 from video_editor import build_captions_ass
-import shutil, subprocess, tempfile
+import math, shutil, subprocess, tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -151,6 +151,76 @@ class Test3DPipeline(unittest.TestCase):
             out = combine(plan, timeline, music, frames, work / "out" / "v.mp4")
             report = run_qc(plan, final_video=out, audio_timeline=timeline)
             self.assertTrue(report["passed"], report)
+
+class TestPhysicsMotion(unittest.TestCase):
+    """Rules every rendered video must obey: checked here and before each render."""
+
+    def test_walk_keeps_planted_feet_still(self):
+        import physics_motion as pm
+        m = pm.Motion("a", (-6.0, 0.0), 0.0)
+        m.walk(1.0, 6.0, [(-6.0, 0.0), (0.0, 0.5)])
+        self.assertEqual(pm.foot_slide(m, until=10), 0.0)
+
+    def test_walk_speed_is_capped(self):
+        import physics_motion as pm
+        m = pm.Motion("a", (-6.0, 0.0), 0.0)
+        m.walk(0.0, 2.0, [(-6.0, 0.0), (3.0, 0.0)])   # 9 m in 2 s is impossible on foot
+        rep = pm.validate_motion({"a": m}, 10.0)
+        self.assertLessEqual(rep["max_speed_mps"], pm.MAX_WALK_SPEED * 1.25)
+        self.assertTrue(rep["passed"], rep)
+
+    def test_turns_are_eased_not_snapped(self):
+        import physics_motion as pm
+        m = pm.Motion("a", (0.0, 0.0), 0.0)
+        end = m.turn_to(1.0, 3.0)
+        self.assertGreater(end - 1.0, 0.5)
+        self.assertTrue(pm.validate_motion({"a": m}, 5.0)["passed"])
+
+    def test_hips_lower_so_legs_reach_their_feet(self):
+        import physics_motion as pm
+        m = pm.Motion("a", (-6.0, 0.0), 0.0)
+        m.walk(0.0, 5.0, [(-6.0, 0.0), (-1.0, 0.0)])
+        drops = [m.sample(t / 30)["hip_drop"] for t in range(30, 120)]
+        self.assertGreater(max(drops), 0.02)       # dips at double support
+        self.assertLess(max(drops), 0.15)
+
+    def test_targets_keep_personal_space(self):
+        import physics_motion as pm
+        g = pm.separate_target((0.0, 0.0), [(0.1, 0.0)], [(3.1, 0.5, 0.85)])
+        self.assertGreaterEqual(math.hypot(g[0] - 0.1, g[1]), pm.PERSONAL_SPACE - 1e-3)
+
+    def test_sample_story_passes_physics_check(self):
+        import main
+        story = load_story_file(ROOT / "config" / "sample_story.json")
+        plan = build_render_plan(story, settings={"video": {"fps": 30}}, target_duration=60.0)
+        audio = {"timeline": [{"speaker": l["speaker"], "start": l["start"], "duration": 2.5}
+                              for sc in plan["story"]["scenes"] for l in sc.get("dialogue", [])]}
+        report = main.physics_check(plan, audio)
+        self.assertTrue(report["passed"], report)
+
+    def test_random_stories_obey_physics(self):
+        import random
+        import physics_motion as pm
+        from scene_planner import START_POSITIONS
+        for seed in range(12):
+            r = random.Random(seed)
+            ids = r.sample(["milo", "mia", "arjun", "sara", "grandpa", "chotu"], r.randint(2, 4))
+            shots, t = [], 0.0
+            while t < 60:
+                d = min(60 - t, r.uniform(4, 12)); acts = []
+                for c in r.sample(ids, r.randint(1, len(ids))):
+                    k = r.choice(["walk", "walk", "talk", "point", "wave", "pick_up", "unlock", "look"])
+                    a = {"character": c, "action": k}
+                    if k == "walk":
+                        a["to"] = [r.uniform(-6, 3), r.uniform(-1, 1.5)]
+                    acts.append(a)
+                shots.append({"start": t, "end": t + d, "actions": acts}); t += d
+            audio = {"timeline": [{"speaker": r.choice(ids), "start": s, "duration": 2.0} for s in range(2, 56, 7)]}
+            chor = pm.choreograph({"characters": [{"id": c} for c in ids]}, shots, audio,
+                                  {c: r.uniform(1.45, 2.0) / 1.85 for c in ids},
+                                  {c: START_POSITIONS[c] for c in ids}, True)
+            report = pm.validate_motion(chor["motions"], 60.0)
+            self.assertTrue(report["passed"], (seed, report))
 
 if __name__ == "__main__":
     unittest.main()

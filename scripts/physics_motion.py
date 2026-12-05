@@ -1,0 +1,660 @@
+#!/usr/bin/env python3
+"""Physically grounded character motion, computed per frame (pure Python, no bpy).
+
+Every character gets a choreography of walks, turns, squats and gestures. From it
+this module derives, for every frame:
+
+* the root position and facing (yaw), with acceleration/deceleration, no snaps;
+* both foot targets for IK legs, from a footstep planner: a foot is either
+  planted (it does not move at all, so no foot sliding) or swinging between two
+  plants on a lifted arc;
+* the hip height, lowered just enough for both legs to reach their feet (this is
+  what produces the natural walk bob and bent knees in a squat);
+* arm, spine and head angles that follow the gait (arms counter-swing the legs).
+
+The rules (speed limits, cadence, no overlaps) are plain functions so they can be
+unit-tested without Blender.
+"""
+from __future__ import annotations
+import bisect, copy, math
+from dataclasses import dataclass, field
+
+FPS = 30
+
+# Proportions of the 1.85 m reference rig (scaled per character).
+HIP_HEIGHT = 0.80        # hip joint above ground
+ANKLE_HEIGHT = 0.10      # ankle above ground when the foot is flat
+LEG_LENGTH = 0.70        # hip joint to ankle
+HIP_HALF_WIDTH = 0.135   # lateral foot offset from the body centre
+
+# Gait rules (metres / seconds, for the reference rig).
+MAX_WALK_SPEED = 1.45    # brisk walk; anything faster is shortened, never run-slid
+MIN_WALK_SPEED = 0.55
+PREFERRED_SPEED = 0.95
+LAND_AHEAD = 0.6         # foot lands this fraction of a step ahead of the body
+SWING_FRACTION = 0.8     # swing lasts this many step lengths of body travel
+MAX_WALK_TURN_RATE = 3.0  # rad/s while walking
+PERSONAL_SPACE = 0.75    # characters never end a move closer than this
+WALK_AREA = (-7.0, 4.2, -1.3, 1.7)   # x_min, x_max, y_min, y_max of walkable ground
+KEY_POS = (0.5, 0.2)                 # where the pick-up prop rests
+
+
+def smoothstep(x: float) -> float:
+    x = max(0.0, min(1.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def wrap_angle(a: float) -> float:
+    return (a + math.pi) % (2 * math.pi) - math.pi
+
+
+def lerp(a: float, b: float, u: float) -> float:
+    return a + (b - a) * u
+
+
+def lerp_angle(a: float, b: float, u: float) -> float:
+    return a + wrap_angle(b - a) * u
+
+
+def frame_of(t: float, fps: int = FPS) -> int:
+    """Blender frame number for a time in seconds (frame 1 = t 0)."""
+    return max(1, int(round(t * fps)) + 1)
+
+
+def cadence_for(speed: float) -> float:
+    """Steps per second: people take faster, not only longer, steps when they hurry."""
+    return max(1.5, min(2.4, 1.55 + 0.6 * speed))
+
+
+def step_length(speed: float) -> float:
+    """Step length (reference rig) for a walking speed: speed / cadence."""
+    return speed / cadence_for(speed)
+
+
+def clamp_to_walk_area(p: tuple[float, float]) -> tuple[float, float]:
+    x0, x1, y0, y1 = WALK_AREA
+    return (max(x0, min(x1, p[0])), max(y0, min(y1, p[1])))
+
+
+def separate_target(target: tuple[float, float], others: list[tuple[float, float]],
+                    obstacles: list[tuple[float, float, float]] = (),
+                    min_gap: float = PERSONAL_SPACE) -> tuple[float, float]:
+    """Move a destination so it does not overlap other characters or solid props.
+
+    obstacles are (x, y, radius). The point is pushed along the shortest way out,
+    a few times, so stacked conflicts settle.
+    """
+    x, y = clamp_to_walk_area(target)
+    for _ in range(8):
+        moved = False
+        for ox, oy in others:
+            d = math.hypot(x - ox, y - oy)
+            if d < min_gap:
+                if d < 1e-6:
+                    x, y = x, y - min_gap      # exactly on top: step to the side
+                else:
+                    k = (min_gap - d) / d
+                    x, y = x + (x - ox) * k, y + (y - oy) * k
+                moved = True
+        for ox, oy, r in obstacles:
+            d = math.hypot(x - ox, y - oy)
+            if d < r:
+                if d < 1e-6:
+                    x, y = x - r, y
+                else:
+                    k = (r - d) / d
+                    x, y = x + (x - ox) * k, y + (y - oy) * k
+                moved = True
+        x, y = clamp_to_walk_area((x, y))
+        if not moved:
+            break
+    return (round(x, 4), round(y, 4))
+
+
+def detour_path(start, end, blockers: list[tuple[float, float, float]]) -> list[tuple[float, float]]:
+    """Straight path, bent around anything standing in the way (x, y, radius)."""
+    path = [tuple(start), tuple(end)]
+    sx, sy = start; ex, ey = end
+    dx, dy = ex - sx, ey - sy
+    length = math.hypot(dx, dy)
+    if length < 1e-6:
+        return path
+    ux, uy = dx / length, dy / length
+    for bx, by, r in blockers:
+        along = (bx - sx) * ux + (by - sy) * uy
+        if not (0.2 < along < length - 0.2):
+            continue
+        side = (bx - sx) * -uy + (by - sy) * ux       # blocker's signed lateral offset (left +)
+        if abs(side) >= r:
+            continue
+        # Pass on the side away from the blocker, at least r from its centre.
+        lateral = side - r - 0.05 if side >= 0 else side + r + 0.05
+        mid = (sx + ux * along - uy * lateral, sy + uy * along + ux * lateral)
+        path = [tuple(start), clamp_to_walk_area(mid), tuple(end)]
+        break
+    return _chaikin(path, 2) if len(path) > 2 else path
+
+
+def _chaikin(points, iterations):
+    for _ in range(iterations):
+        out = [points[0]]
+        for a, b in zip(points, points[1:]):
+            out.append((0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]))
+            out.append((0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]))
+        out.append(points[-1])
+        points = out
+    return points
+
+
+WALK_CLEARANCE = 0.6     # metres kept between bodies while planning walks
+
+
+def _collides(cand: "Motion", others: list, t0: float, t1: float) -> bool:
+    t = t0
+    while t <= t1:
+        a = cand.root_at(t)
+        for o in others:
+            b = o.root_at(t)
+            if math.hypot(a[0] - b[0], a[1] - b[1]) < WALK_CLEARANCE:
+                return True
+        t += 1.0 / 15
+    return False
+
+
+def plan_walk(m: "Motion", t0: float, t1: float, goal, motions: dict, solid=(), max_speed=MAX_WALK_SPEED):
+    """Walk m towards goal without touching anyone, using everyone's already-planned motion.
+
+    Tries: direct (with detour), goal shifted sideways, waiting for others to pass.
+    If every option collides the character stays where it is (never walks through people).
+    Returns True if a walk was added.
+    """
+    others = [o for k, o in motions.items() if k != m.cid]
+    start_t = max(t0, m.time)
+    others_now = [o.root_at(start_t)[:2] for o in others]
+    base_goal = separate_target(goal, [o.pos for o in others] + others_now, solid)
+    options = []
+    for delay in (0.0, 1.0, 2.0, 3.5):
+        for shift in (0.0, 0.8, -0.8):
+            g = separate_target((base_goal[0], base_goal[1] + shift), [o.pos for o in others], solid)
+            options.append((delay, g))
+    for delay, g in options:
+        ts = start_t + delay
+        if ts >= t1 - 0.6:
+            continue
+        cand = copy.deepcopy(m)
+        blockers = [(*o.root_at(ts)[:2], PERSONAL_SPACE) for o in others] + list(solid)
+        cand.walk(ts, t1, detour_path(cand.pos, g, blockers), max_speed=max_speed)
+        # check until everyone's planned motion ends: standing at the goal must stay clear too
+        horizon = max([cand.time] + [o.time for o in others]) + 0.5
+        if not _collides(cand, others, ts, horizon):
+            m.__dict__.update(cand.__dict__)
+            return True
+    return False
+
+
+class Polyline:
+    def __init__(self, points):
+        self.points = [tuple(p) for p in points]
+        self.cum = [0.0]
+        for a, b in zip(self.points, self.points[1:]):
+            self.cum.append(self.cum[-1] + math.dist(a, b))
+        self.length = self.cum[-1]
+
+    def at(self, s: float) -> tuple[float, float, float]:
+        """(x, y, heading) at distance s along the path."""
+        s = max(0.0, min(self.length, s))
+        for i in range(len(self.points) - 1):
+            if self.cum[i + 1] >= s or i == len(self.points) - 2:
+                a, b = self.points[i], self.points[i + 1]
+                seg = self.cum[i + 1] - self.cum[i]
+                u = 0.0 if seg < 1e-9 else (s - self.cum[i]) / seg
+                return (lerp(a[0], b[0], u), lerp(a[1], b[1], u), math.atan2(b[1] - a[1], b[0] - a[0]))
+        p = self.points[-1]
+        return (p[0], p[1], 0.0)
+
+
+@dataclass
+class FootEvent:
+    t_lift: float
+    t_land: float
+    start: tuple   # (x, y, yaw)
+    end: tuple     # (x, y, yaw)
+    lift: float
+
+
+@dataclass
+class Gesture:
+    kind: str          # talk | point | wave | reach
+    t0: float
+    t1: float
+
+
+@dataclass
+class Motion:
+    """Choreography of one character; call sample() for per-frame channels."""
+    cid: str
+    pos: tuple
+    yaw: float
+    scale: float = 1.0
+    root_keys: list = field(default_factory=list)      # (t, x, y, yaw), piecewise linear
+    feet: dict = field(default_factory=dict)            # side -> list[FootEvent]
+    foot_rest: dict = field(default_factory=dict)       # side -> (x, y, yaw) at t=0
+    squats: list = field(default_factory=list)          # (t0, t_down, t_up, t1, depth)
+    gestures: list = field(default_factory=list)
+    walks: list = field(default_factory=list)           # (t0, t1) of walking
+
+    def __post_init__(self):
+        self.root_keys.append((0.0, self.pos[0], self.pos[1], self.yaw))
+        for side, sgn in (("L", 1), ("R", -1)):
+            fx, fy = self._lateral(self.pos, self.yaw, sgn)
+            self.foot_rest[side] = (fx, fy, self.yaw)
+            self.feet[side] = []
+        self.time = 0.0
+
+    # --- helpers -------------------------------------------------------
+    def _lateral(self, p, yaw, sgn):
+        w = HIP_HALF_WIDTH * self.scale * sgn
+        return (p[0] - math.sin(yaw) * w, p[1] + math.cos(yaw) * w)
+
+    def _foot_at(self, side, t):
+        last = self.foot_rest[side]
+        for ev in self.feet[side]:
+            if t < ev.t_lift:
+                return last
+            last = ev.end
+        return last
+
+    def _key(self, t, x, y, yaw):
+        if self.root_keys and t <= self.root_keys[-1][0] + 1e-6:
+            self.root_keys[-1] = (self.root_keys[-1][0], x, y, yaw)
+        else:
+            self.root_keys.append((t, x, y, yaw))
+
+    def hold_until(self, t):
+        if t > self.root_keys[-1][0]:
+            self._key(t, self.pos[0], self.pos[1], self.yaw)
+        self.time = max(self.time, t)
+
+    # --- actions -------------------------------------------------------
+    def turn_to(self, t0: float, yaw: float) -> float:
+        """Turn in place with two small re-planting steps. Returns end time."""
+        delta = wrap_angle(yaw - self.yaw)
+        if abs(delta) < 0.05:
+            return t0
+        t0 = max(t0, self.time)
+        dur = 0.35 + 0.45 * abs(delta) / math.pi
+        self.hold_until(t0)
+        n = 8
+        for i in range(1, n + 1):
+            u = i / n
+            self._key(t0 + dur * u, self.pos[0], self.pos[1], self.yaw + delta * smoothstep(u))
+        if abs(delta) > 0.25:
+            # Lead with the foot on the side we turn towards, then bring the other.
+            order = ("L", "R") if delta > 0 else ("R", "L")
+            for k, side in enumerate(order):
+                sgn = 1 if side == "L" else -1
+                a, b = (0.0, 0.6) if k == 0 else (0.4, 1.0)
+                tgt_yaw = self.yaw + delta
+                fx, fy = self._lateral(self.pos, tgt_yaw, sgn)
+                start = self._foot_at(side, t0 + dur * a)
+                self.feet[side].append(FootEvent(t0 + dur * a, t0 + dur * b, start, (fx, fy, tgt_yaw),
+                                                 0.05 * self.scale))
+        self.yaw = wrap_angle(self.yaw + delta)
+        self.time = t0 + dur
+        return self.time
+
+    def walk(self, t0: float, t1: float, points: list, max_speed: float = MAX_WALK_SPEED) -> tuple:
+        """Walk along points between t0 and t1 with planted footsteps.
+
+        Speed stays within human limits: a destination too far for the time is
+        shortened. Returns (end_time, end_position).
+        """
+        t0 = max(t0, self.time)
+        path = Polyline([self.pos] + [tuple(p) for p in points[1:]] if points else [self.pos])
+        if path.length < 0.05:
+            return (t0, self.pos)
+        first_heading = path.at(0.02)[2]
+        t0 = self.turn_to(t0, first_heading)
+        avail = max(0.4, t1 - t0)
+        vmax = max_speed * self.scale
+        vmin = MIN_WALK_SPEED * self.scale
+        length = path.length
+        if length / avail > vmax:                      # too far: stop short instead of sliding
+            length = vmax * avail * 0.98
+        speed = max(vmin, min(vmax, length / avail if length / avail > PREFERRED_SPEED * self.scale * 0.8
+                                 else PREFERRED_SPEED * self.scale))
+        dur = length / speed
+        ramp = min(0.45, dur / 3)
+        dur += ramp                                    # trapezoid profile: accel + decel
+        v_peak = length / (dur - ramp)
+
+        def s_at(tt):
+            tt = max(0.0, min(dur, tt))
+            if tt < ramp:
+                return 0.5 * v_peak * tt * tt / ramp
+            if tt > dur - ramp:
+                r = dur - tt
+                return length - 0.5 * v_peak * r * r / ramp
+            return 0.5 * v_peak * ramp + v_peak * (tt - ramp)
+
+        def t_of(s):
+            lo, hi = 0.0, dur
+            for _ in range(40):
+                mid = (lo + hi) / 2
+                if s_at(mid) < s:
+                    lo = mid
+                else:
+                    hi = mid
+            return t0 + (lo + hi) / 2
+
+        # Root keys every frame of the walk.
+        nframes = max(2, int(dur * FPS))
+        yaw = self.yaw
+        max_step = MAX_WALK_TURN_RATE * dur / nframes     # people lean into curves, never snap
+        for i in range(1, nframes + 1):
+            tt = dur * i / nframes
+            _x, _y, h = path.at(min(length, s_at(tt) + 0.15))  # look slightly ahead along the path
+            yaw += max(-max_step, min(max_step, wrap_angle(h - yaw)))
+            px, py, _ = path.at(s_at(tt))
+            self._key(t0 + tt, px, py, yaw)
+
+        # Footsteps: N equal steps, then the trailing foot closes beside the other.
+        L0 = step_length(v_peak / self.scale) * self.scale
+        n = max(1, round(length / L0))
+        L = length / n
+        lead = "R" if (self.feet["R"] and self.feet["L"] and
+                       self.feet["R"][-1].t_land < self.feet["L"][-1].t_land) else "L"
+        sides = [lead, "R" if lead == "L" else "L"]
+        for k in range(1, n + 2):
+            side = sides[(k - 1) % 2]
+            sgn = 1 if side == "L" else -1
+            x_k = min(k * L, length)
+            land_s = max(0.0, min(length, x_k - LAND_AHEAD * L)) if k <= n else length
+            lift_s = max(0.0, land_s - SWING_FRACTION * L)
+            if k == 1:
+                lift_s, land_s = 0.0, min(length, 0.4 * L)
+            px, py, ph = path.at(x_k)
+            fx, fy = self._lateral((px, py), ph, sgn)
+            t_lift, t_land = t_of(lift_s), t_of(land_s)
+            if k == n + 1:   # closing step after the body has arrived
+                t_lift = max(t_of(length - 0.5 * L), self.feet[sides[(k - 2) % 2]][-1].t_land - 0.05)
+                t_land = max(t_lift + 0.22, t0 + dur)
+            if t_land - t_lift < 0.18:
+                t_land = t_lift + 0.18
+            start = self._foot_at(side, t_lift)
+            self.feet[side].append(FootEvent(t_lift, t_land, start, (fx, fy, ph), 0.09 * self.scale))
+        end = path.at(length)
+        self.pos = (end[0], end[1])
+        self.yaw = wrap_angle(yaw)
+        self.walks.append((t0, t0 + dur))
+        self.time = max(t0 + dur, max(ev.t_land for side in "LR" for ev in self.feet[side][-1:]))
+        self.hold_until(self.time)
+        return (self.time, self.pos)
+
+    def squat(self, t0: float, t_grab: float, t1: float, depth: float = 0.30):
+        """Bend knees and lean to reach the ground; feet stay planted (IK)."""
+        t0 = max(t0, self.time)
+        t_grab = max(t_grab, t0 + 0.5)
+        t1 = max(t1, t_grab + 0.6)
+        self.squats.append((t0, t_grab - 0.15, t_grab + 0.25, t1, depth * self.scale))
+        self.gestures.append(Gesture("reach", t0, t1))
+        self.time = t1
+        self.hold_until(t1)
+        return t_grab
+
+    def gesture(self, kind: str, t0: float, t1: float):
+        self.gestures.append(Gesture(kind, t0, t1))
+
+    # --- sampling ------------------------------------------------------
+    def root_at(self, t):
+        keys = self.root_keys
+        if t <= keys[0][0]:
+            return keys[0][1:]
+        if t >= keys[-1][0]:
+            return keys[-1][1:]
+        if getattr(self, "_times_n", -1) != len(keys):
+            self._times = [k[0] for k in keys]; self._times_n = len(keys)
+        i = bisect.bisect_left(self._times, t)
+        a, b = keys[i - 1], keys[i]
+        u = (t - a[0]) / max(1e-9, b[0] - a[0])
+        return (lerp(a[1], b[1], u), lerp(a[2], b[2], u), lerp_angle(a[3], b[3], u))
+
+    def foot_sample(self, side, t):
+        """(x, y, z_ankle, yaw, pitch) of the foot target."""
+        last = self.foot_rest[side]
+        for ev in self.feet[side]:
+            if t < ev.t_lift:
+                break
+            if t <= ev.t_land:
+                u = (t - ev.t_lift) / max(1e-9, ev.t_land - ev.t_lift)
+                e = smoothstep(u)
+                x = lerp(ev.start[0], ev.end[0], e)
+                y = lerp(ev.start[1], ev.end[1], e)
+                yaw = lerp_angle(ev.start[2], ev.end[2], e)
+                z = ANKLE_HEIGHT * self.scale + ev.lift * math.sin(math.pi * u)
+                pitch = 0.35 * math.sin(math.pi * u) * (1 if u < 0.5 else -0.4)   # toe-off, then heel first
+                return (x, y, z, yaw, pitch)
+            last = ev.end
+        return (last[0], last[1], ANKLE_HEIGHT * self.scale, last[2], 0.0)
+
+    def squat_amount(self, t):
+        best = 0.0
+        for t0, td, tu, t1, depth in self.squats:
+            if t0 <= t <= t1:
+                if t < td:
+                    a = smoothstep((t - t0) / max(1e-6, td - t0))
+                elif t > tu:
+                    a = 1 - smoothstep((t - tu) / max(1e-6, t1 - tu))
+                else:
+                    a = 1.0
+                best = max(best, a)
+        return best
+
+    def squat_depth(self):
+        return max((s[4] for s in self.squats), default=0.0)
+
+    def walking_at(self, t):
+        return any(a <= t <= b for a, b in self.walks)
+
+    def sample(self, t: float) -> dict:
+        x, y, yaw = self.root_at(t)
+        feet = {s: self.foot_sample(s, t) for s in ("L", "R")}
+        sc = self.scale
+        # Hip height: as high as possible while both legs still reach their feet.
+        reach = 0.985 * LEG_LENGTH * sc
+        hip_z = HIP_HEIGHT * sc
+        fwd = (math.cos(yaw), math.sin(yaw))
+        forward_offset = {}
+        for side, sgn in (("L", 1), ("R", -1)):
+            hx, hy = self._lateral((x, y), yaw, sgn)
+            fx, fy, fz, _fyaw, _p = feet[side]
+            d = math.hypot(fx - hx, fy - hy)
+            need = math.sqrt(max(0.0, reach * reach - d * d)) + fz
+            hip_z = min(hip_z, need)
+            forward_offset[side] = (fx - x) * fwd[0] + (fy - y) * fwd[1]
+        squat = self.squat_amount(t)
+        hip_z = min(hip_z, HIP_HEIGHT * sc - squat * self.squat_depth())
+        hip_drop = HIP_HEIGHT * sc - hip_z
+        walking = self.walking_at(t)
+        speed_lean = 0.07 if walking else 0.0
+        # Arms counter-swing the legs (left arm back when the left foot is forward).
+        arm = {s: max(-0.55, min(0.55, 1.6 * forward_offset[s] / sc)) if walking else 0.0 for s in ("L", "R")}
+        breath = math.sin(2 * math.pi * t / 3.6)
+        sway = math.sin(2 * math.pi * t / 2.6 + (hash(self.cid) % 7))
+        ch = {
+            "root": (x, y, yaw),
+            "feet": feet,
+            "hip_drop": hip_drop,
+            "hip_shift": 0.0 if walking else 0.012 * sc * sway,
+            "spine": (-0.04 - speed_lean - 0.62 * squat + 0.012 * breath,
+                      0.10 * (forward_offset["R"] - forward_offset["L"]) / sc if walking else 0.0),
+            "head": (0.03 * breath + 0.30 * squat, 0.04 * sway if not walking else 0.0),
+            "upper_arm.L": [0.0, 0.0, arm["L"] + (0.04 * sway if not walking else 0.0)],
+            "upper_arm.R": [0.0, 0.0, arm["R"] - (0.04 * sway if not walking else 0.0)],
+            "forearm.L": [0.0, 0.0, -0.22 - 0.25 * max(0.0, -arm["L"])],
+            "forearm.R": [0.0, 0.0, -0.22 - 0.25 * max(0.0, -arm["R"])],
+        }
+        # Gestures blend over the base pose (0.25 s ease in/out) so nothing pops.
+        for g in self.gestures:
+            if not (g.t0 - 0.01 <= t <= g.t1 + 0.01):
+                continue
+            w = min(smoothstep((t - g.t0) / 0.3), smoothstep((g.t1 - t) / 0.3))
+            if g.kind == "reach":
+                w = squat
+                pose = {"upper_arm.R": [0.0, 0.0, -0.85], "forearm.R": [0.0, 0.0, -0.25],
+                        "upper_arm.L": [0.25, 0.0, -0.15]}
+            elif g.kind == "point":
+                pose = {"upper_arm.R": [0.0, 0.0, -1.45], "forearm.R": [0.0, 0.0, -0.06]}
+            elif g.kind == "wave":
+                osc = math.sin(2 * math.pi * (t - g.t0) / 0.55)
+                pose = {"upper_arm.R": [-2.35, 0.0, -0.25], "forearm.R": [-0.15 + 0.45 * osc, 0.0, -0.1]}
+            else:  # talk: relaxed beats on the downbeat, slower drifting left hand
+                beat = math.sin(2 * math.pi * (t - g.t0) / 0.95)
+                slow = math.sin(2 * math.pi * (t - g.t0) / 2.1 + 0.6)
+                pose = {"upper_arm.R": [0.0, 0.0, -0.42 + 0.16 * beat], "forearm.R": [0.0, 0.0, -0.70 + 0.18 * beat],
+                        "upper_arm.L": [0.0, 0.0, -0.08 + 0.06 * slow]}
+                ch["head"] = (ch["head"][0] + 0.035 * beat, ch["head"][1] + 0.03 * slow)
+            for bone, rot in pose.items():
+                ch[bone] = [lerp(a, b, w) for a, b in zip(ch[bone], rot)]
+        return ch
+
+
+def foot_slide(motion: Motion, fps: int = FPS, until: float = 60.0) -> float:
+    """Largest movement of a planted foot between frames (metres). Must be ~0."""
+    worst = 0.0
+    for side in ("L", "R"):
+        prev = None
+        for i in range(int(until * fps)):
+            t = i / fps
+            swinging = any(ev.t_lift - 1e-6 <= t <= ev.t_land + 1e-6 for ev in motion.feet[side])
+            p = motion.foot_sample(side, t)
+            if prev is not None and not swinging and not prev[1]:
+                worst = max(worst, math.hypot(p[0] - prev[0][0], p[1] - prev[0][1]))
+            prev = (p, swinging)
+    return worst
+
+
+# ---------------------------------------------------------------------------
+# Shot actions -> motion (shared by the Blender renderer and the pre-render check)
+# ---------------------------------------------------------------------------
+REST_YAW = -1.15            # idle facing: cheated towards the camera (which looks along +Y)
+CHEST_POS = (3.1, 0.5)
+
+def _facing_partners(cid, motions, cheat=0.45):
+    """Face the other characters, cheated part-way towards the camera (staging rule)."""
+    m = motions[cid]
+    others = [o.pos for k, o in motions.items() if k != cid]
+    if not others:
+        return REST_YAW
+    cx = sum(p[0] for p in others) / len(others); cy = sum(p[1] for p in others) / len(others)
+    if math.hypot(cx - m.pos[0], cy - m.pos[1]) < 0.3:
+        return REST_YAW
+    to_partner = math.atan2(cy - m.pos[1], cx - m.pos[0])
+    return lerp_angle(to_partner, -math.pi / 2, cheat)
+
+def choreograph(story, shots, audio, scales, positions, with_chest):
+    """Turn shot actions into physically plausible motion for every human character."""
+    placed = {}
+    for cid in scales:                                   # starting spots never overlap
+        placed[cid] = separate_target(tuple(positions[cid]), list(placed.values()), min_gap=PERSONAL_SPACE + 0.05)
+    motions = {cid: Motion(cid, placed[cid], REST_YAW, scale=sc) for cid, sc in scales.items()}
+    solid = [(CHEST_POS[0], CHEST_POS[1], 0.85)] if with_chest else []
+    grab_time = open_time = sparkle_from = picker = None
+    for shot in shots:
+        s0 = float(shot["start"]); s1 = float(shot["end"])
+        acted = set()
+        for action in shot.get("actions", []):
+            cid = action["character"]; kind = action["action"]
+            if cid not in motions:
+                continue
+            m = motions[cid]; acted.add(cid)
+            others = [o.pos for k, o in motions.items() if k != cid]
+            prop_block = [] if kind == "pick_up" else [(KEY_POS[0], KEY_POS[1], 0.45)]
+            if kind == "walk":
+                to = tuple(action.get("to") or m.pos)
+                plan_walk(m, s0 + 0.12, s1 - 0.1, to, motions, solid + prop_block)
+            elif kind == "pick_up":
+                if sparkle_from is None: sparkle_from = s0
+                d = math.hypot(KEY_POS[0] - m.pos[0], KEY_POS[1] - m.pos[1])
+                ux, uy = ((KEY_POS[0] - m.pos[0]) / d, (KEY_POS[1] - m.pos[1]) / d) if d > 1e-6 else (1.0, 0.0)
+                stand = separate_target((KEY_POS[0] - ux * 0.5 * m.scale, KEY_POS[1] - uy * 0.5 * m.scale), others, solid)
+                if math.hypot(stand[0] - m.pos[0], stand[1] - m.pos[1]) > 0.1:
+                    plan_walk(m, s0 + 0.1, max(s0 + (s1 - s0) * 0.5, s0 + 3.0), stand, motions, solid)
+                t = m.turn_to(m.time + 0.1, math.atan2(KEY_POS[1] - m.pos[1], KEY_POS[0] - m.pos[0]))
+                grab_time = m.squat(t + 0.1, t + 1.0, t + 2.0)
+                picker = cid
+            elif kind == "unlock":
+                stand = separate_target((CHEST_POS[0] - 0.95, CHEST_POS[1] - 0.15), others, [])
+                if math.hypot(stand[0] - m.pos[0], stand[1] - m.pos[1]) > 0.1:
+                    plan_walk(m, s0 + 0.1, max(s0 + (s1 - s0) * 0.5, s0 + 3.0), stand, motions, [])
+                t = m.turn_to(m.time + 0.1, math.atan2(CHEST_POS[1] - m.pos[1], CHEST_POS[0] - m.pos[0]))
+                m.gesture("point", t + 0.1, t + 1.3)
+                open_time = t + 0.8
+                m.hold_until(t + 1.4)
+            elif kind == "point":
+                if sparkle_from is None: sparkle_from = s0
+                t = m.turn_to(max(s0, m.time) + 0.1, math.atan2(KEY_POS[1] - m.pos[1], KEY_POS[0] - m.pos[0]))
+                m.gesture("point", t + 0.15, max(t + 1.0, s1 - 0.3))
+            elif kind == "wave":
+                t = m.turn_to(max(s0, m.time) + 0.1, lerp_angle(_facing_partners(cid, motions), -math.pi / 2, 0.5))
+                m.gesture("wave", t + 0.1, max(t + 1.2, s1 - 0.2))
+            else:   # idle / talk / look: face the group, cheated to camera
+                m.turn_to(max(s0, m.time) + 0.15, _facing_partners(cid, motions))
+        for cid, m in motions.items():
+            if cid not in acted and m.time <= s0 + 0.5:
+                want = _facing_partners(cid, motions)
+                if abs(wrap_angle(want - m.yaw)) > 0.5:      # only turn when clearly needed
+                    m.turn_to(s0 + 0.3, want)
+    # Talk gestures only when the speaker is standing (never while walking or squatting).
+    for line in audio.get("timeline", []):
+        m = motions.get(line["speaker"])
+        if m is None:
+            continue
+        t0 = float(line["start"]); t1 = t0 + float(line["duration"])
+        busy = any(a < t1 and b > t0 for a, b in m.walks) or any(s[0] < t1 and s[3] > t0 for s in m.squats) \
+            or any(g.t0 < t1 and g.t1 > t0 for g in m.gestures)
+        if not busy and t1 - t0 > 0.6:
+            m.gesture("talk", t0, t1)
+    return {"motions": motions, "grab_time": grab_time, "open_time": open_time,
+            "sparkle_from": sparkle_from, "picker": picker}
+
+
+def validate_motion(motions: dict, duration: float, fps: int = FPS) -> dict:
+    """Physics check of a whole choreography, run on every story BEFORE rendering.
+
+    Returns measured values and a list of violations (empty list = OK).
+    """
+    worst_slide = max((foot_slide(m, fps, duration) for m in motions.values()), default=0.0)
+    min_gap = float("inf"); worst_speed = 0.0; worst_turn = 0.0
+    ids = list(motions)
+    step = 1.0 / fps
+    prev = {}
+    for i in range(int(duration * fps) + 1):
+        t = i * step
+        roots = {c: motions[c].root_at(t) for c in ids}
+        for a in range(len(ids)):
+            for b in range(a + 1, len(ids)):
+                ra, rb = roots[ids[a]], roots[ids[b]]
+                min_gap = min(min_gap, math.hypot(ra[0] - rb[0], ra[1] - rb[1]))
+        for c, r in roots.items():
+            if c in prev:
+                p = prev[c]
+                sc = motions[c].scale
+                worst_speed = max(worst_speed, math.hypot(r[0] - p[0], r[1] - p[1]) / step / sc)
+                worst_turn = max(worst_turn, abs(wrap_angle(r[2] - p[2])) / step)
+        prev = roots
+    report = {"max_foot_slide_m": round(worst_slide, 4),
+              "min_character_gap_m": round(min_gap, 3) if min_gap != float("inf") else None,
+              "max_speed_mps": round(worst_speed, 3), "max_turn_rate_rad_s": round(worst_turn, 3)}
+    violations = []
+    if worst_slide > 0.005:
+        violations.append(f"planted foot slid {worst_slide:.3f} m")
+    if min_gap != float("inf") and min_gap < 0.45:
+        violations.append(f"characters overlap (gap {min_gap:.2f} m)")
+    if worst_speed > MAX_WALK_SPEED * 1.25:
+        violations.append(f"moved at {worst_speed:.2f} m/s (faster than a walk)")
+    if worst_turn > 9.0:
+        violations.append(f"turned at {worst_turn:.1f} rad/s (a snap turn)")
+    report["violations"] = violations
+    report["passed"] = not violations
+    return report
