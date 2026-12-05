@@ -7,6 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -d private_assets/.git ] || { echo "::warning::private assets repo not checked out; nothing to import"; exit 0; }
 
+export IMPORT_FAILED_FILE="$(mktemp -u)"
 python3 tools/import_private_models.py
 python3 scripts/character_profile.py || echo "::warning::naming from the models failed; placeholders kept for now"
 
@@ -34,3 +35,11 @@ fi
 if ! git diff --cached --quiet; then
   git commit -q -m "Library: new characters, props and backgrounds (models in the private repo)"; push
 fi
+
+# A model that failed to build stays in the Inbox with <name>.error.txt; with STRICT=1 (the private
+# repo's Build models workflow) the run turns red so it is noticed.
+if [ -s "$IMPORT_FAILED_FILE" ]; then
+  echo "::error::$(cat "$IMPORT_FAILED_FILE") model(s) failed to build: see the .error.txt next to each in the private repo's Inbox"
+  [ "${STRICT:-0}" = "1" ] && exit 1
+fi
+exit 0

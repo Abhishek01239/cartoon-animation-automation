@@ -101,7 +101,16 @@ jobs:
         if: env.HAS_ASSETS_TOKEN == 'true'
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-        run: tools/sync_private_library.sh
+        run: |
+          # build with Blender 4.0.2 like the private repo's Build models workflow (renders use Ubuntu's)
+          if find private_assets/Inbox -mindepth 1 -maxdepth 2 ! -name README.md ! -name '*.error.txt' \
+               ! -path private_assets/Inbox/Characters ! -path private_assets/Inbox/Props \
+               ! -path private_assets/Inbox/Backgrounds 2>/dev/null | grep -q .; then
+            curl -sSfL https://download.blender.org/release/Blender4.0/blender-4.0.2-linux-x64.tar.xz | tar -xJ -C "$HOME"
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
+            export PATH="$HOME/blender-4.0.2-linux-x64:$PATH"
+          fi
+          tools/sync_private_library.sh
 
       - name: Build 3D cartoon (resumable)
         id: pipeline

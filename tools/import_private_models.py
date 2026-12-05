@@ -89,10 +89,36 @@ def id_for(item: Path, cast_ids: set[str]) -> str:
     return unique
 
 
+def fix_mtl_paths(folder: Path) -> None:
+    """.obj material files often point at textures by absolute Windows paths (C:/...). Point each
+    one at the texture of the same name inside the upload, or drop the line if it isn't there."""
+    textures = {p.name.lower(): p for p in folder.rglob("*") if p.is_file()
+                and p.suffix.lower() in (".png", ".jpg", ".jpeg", ".tga", ".bmp", ".tif", ".tiff", ".webp", ".exr")}
+    for mtl in folder.rglob("*.mtl"):
+        out, changed = [], False
+        for line in mtl.read_text(encoding="utf-8", errors="replace").splitlines():
+            parts = line.strip().split()
+            if parts and parts[0].lower().startswith(("map_", "bump", "disp", "decal", "refl", "norm")) and len(parts) > 1:
+                name = re.split(r"[\\/]", parts[-1])[-1].lower()
+                tex = textures.get(name)
+                if tex is None:
+                    changed = True
+                    continue                                   # missing texture: plain colour instead
+                rel = os.path.relpath(tex, mtl.parent).replace(os.sep, "/")
+                if rel != parts[-1]:
+                    line = " ".join(parts[:-1] + [rel]); changed = True
+            out.append(line)
+        if changed:
+            mtl.write_text("\n".join(out) + "\n", encoding="utf-8")
+            log(f"{mtl.name}: texture paths fixed ({len(textures)} texture files in the upload)")
+
+
 def stage(item: Path, tmp: Path) -> Path:
     """Folder holding the item's files, archives unpacked (same rules as the build)."""
     if item.is_file():
-        return inbox.unpack(item, tmp)
+        work = inbox.unpack(item, tmp)
+        fix_mtl_paths(work)
+        return work
     work = tmp / "unpacked"
     shutil.copytree(item, work)
     has_model = any(p.suffix.lower() in inbox.MODEL_EXT for p in work.rglob("*"))
@@ -100,6 +126,7 @@ def stage(item: Path, tmp: Path) -> Path:
         for arc in [p for p in work.rglob("*") if p.is_file() and p.name.lower().endswith(inbox.ARCHIVE_EXT)]:
             inbox.unpack(arc, tmp / f"x_{arc.stem}")
             shutil.copytree(tmp / f"x_{arc.stem}" / "unpacked", work / f"{arc.stem}_x", dirs_exist_ok=True)
+    fix_mtl_paths(work)
     return work
 
 
@@ -201,6 +228,8 @@ def main() -> int:
         done += 1
         log(f"{aid}: {status['action']}")
     log(f"{done} built, {failed} failed")
+    if failed:
+        Path(os.environ.get("IMPORT_FAILED_FILE", "/tmp/import_failed")).write_text(str(failed))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:

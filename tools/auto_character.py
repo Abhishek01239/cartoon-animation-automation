@@ -554,6 +554,29 @@ def _shrink(img, tmp: Path, alpha=False, data=False):
         return None
 
 
+def transparency(mat, blend, shadow):
+    """Transparent material on any Blender: 4.0/4.1 (blend/shadow method) and 4.2+ (render method)."""
+    for attr, val in (("blend_method", blend), ("shadow_method", shadow),
+                      ("surface_render_method", "BLENDED" if blend == "BLEND" else "DITHERED")):
+        if hasattr(mat, attr):
+            try:
+                setattr(mat, attr, val)
+            except (TypeError, ValueError):
+                pass
+    if hasattr(mat, "use_transparent_shadow"):
+        mat.use_transparent_shadow = shadow != "NONE"
+
+
+def eevee(sc):
+    """Eevee on any Blender (named BLENDER_EEVEE_NEXT in 4.2-4.5)."""
+    for name in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
+        try:
+            sc.render.engine = name
+            return
+        except TypeError:
+            continue
+
+
 def rebuild_materials(meshes, tmp: Path):
     """Clean Principled materials from the base colour / opacity / normal maps; textures shrunk."""
     done = {}
@@ -599,7 +622,7 @@ def rebuild_materials(meshes, tmp: Path):
                 t = nt.nodes.new("ShaderNodeTexImage"); t.image = alpha
                 nt.links.new(t.outputs["Color"], bsdf.inputs["Alpha"])
             if alpha is not None or "hair" in n or "lash" in n:
-                new.blend_method = "HASHED"; new.shadow_method = "HASHED"
+                transparency(new, "HASHED", "HASHED")
             if normal is not None and _shrink(normal, tmp, data=True):
                 t = nt.nodes.new("ShaderNodeTexImage"); t.image = normal
                 nm = nt.nodes.new("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 0.6
@@ -614,7 +637,7 @@ def rebuild_materials(meshes, tmp: Path):
             if any(k in n for k in ("cornea", "tearline", "occlusion")):      # transparent eye layers
                 bsdf.inputs["Alpha"].default_value = 0.0 if "occlusion" in n or "tearline" in n else 0.15
                 bsdf.inputs["Roughness"].default_value = 0.05
-                new.blend_method = "BLEND"; new.shadow_method = "NONE"
+                transparency(new, "BLEND", "NONE")
             if any(w in n for w in LOGO_WORDS):
                 warn(f"material '{m.name}' looks like a logo: painted with the surrounding colour")
                 for l in list(bsdf.inputs["Base Color"].links):
@@ -679,7 +702,7 @@ def limit_triangles(meshes, protected=()):
 # ---------------------------------------------------------------------------
 def render_check(cid, arm, out_png: Path, face):
     sc = bpy.context.scene
-    sc.render.engine = "BLENDER_EEVEE"; sc.render.resolution_x = 520; sc.render.resolution_y = 720
+    eevee(sc); sc.render.resolution_x = 520; sc.render.resolution_y = 720
     sc.eevee.taa_render_samples = 24; sc.view_settings.view_transform = "Standard"
     sc.render.film_transparent = False
     w = bpy.data.worlds.new("check"); sc.world = w; w.use_nodes = True
