@@ -26,10 +26,7 @@ Send a 3D character from your phone straight into the cartoon's animation librar
 ## Use
 1. **Choose file** (or *Share* a zip/model to Cartoon Studio from Files, Downloads or Drive).
    zip / rar / 7z, or .blend .glb .gltf .fbx .obj — up to 2 GB.
-2. Pick **New character** or **Replace Leo/Ruby/…**. Name, role and the rest are optional: leave
-   them blank and, before the next episode is written, Groq looks at the built model (its 4-view
-   check sheet) and gives the character a name, age, role, personality, voice and height that fit
-   how it looks (`scripts/character_profile.py`). Stories then cast only characters that have models.
+2. Pick **New character** (name, role, voice, age, height) or **Replace Leo/Ruby/…**.
 3. **Send to animation library**: upload (private) → automatic import → you see each step live, then
    the check sheet (front, side, wave pose, blink + talk close-up) and any warnings.
 

@@ -220,7 +220,7 @@ public class MainActivity extends Activity {
         box.addView(ar);
         new AlertDialog.Builder(this)
                 .setTitle(first ? "Welcome to Cartoon Studio" : "Settings")
-                .setView(scrollable(box))
+                .setView(box)
                 .setPositiveButton("Save", (d, w) -> {
                     prefs.edit().putString("token", tok.getText().toString().trim())
                             .putString("repo", rp.getText().toString().trim().isEmpty() ? DEFAULT_REPO : rp.getText().toString().trim())
@@ -233,12 +233,6 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
-    }
-
-    private View scrollable(View v) {
-        ScrollView sv = new ScrollView(this);
-        sv.addView(v);
-        return sv;
     }
 
     private void testConnection() {
@@ -298,20 +292,10 @@ public class MainActivity extends Activity {
     private String characterId() {
         int pos = target.getSelectedItemPosition();
         if (pos > 0) return targetIds.get(pos);
-        // No name typed: the id comes from the file name, and the name, role and personality are
-        // chosen later from how the model looks (scripts/character_profile.py).
-        String base = name.getText().toString().trim();
-        if (base.isEmpty() && fileName != null) base = fileName.replaceAll("\\.[A-Za-z0-9]+$", "");
-        String id = base.toLowerCase(Locale.ROOT).replaceAll("[_\\-.]+", " ")
-                .replaceAll("\\b(cartoon|character|model|rigged|free|final|blend|fbx|obj|glb|3d|v\\d+)\\b", " ")
-                .replaceAll("[^a-z0-9]+", "_").replaceAll("^_+|_+$", "");
-        if (id.isEmpty()) id = "character";
+        String id = name.getText().toString().trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_")
+                .replaceAll("^_+|_+$", "");
         if (!id.isEmpty() && !Character.isLetter(id.charAt(0))) id = "char_" + id;
-        if (id.length() > 28) id = id.substring(0, 28);
-        // "New character" never overwrites someone already in the cast.
-        String unique = id;
-        for (int n = 2; targetIds.contains(unique); n++) unique = id + "_" + n;
-        return unique;
+        return id.length() > 32 ? id.substring(0, 32) : id;
     }
 
     // ------------------------------------------------------------------ send
@@ -320,7 +304,7 @@ public class MainActivity extends Activity {
         if (token().isEmpty()) { showSettings(true); return; }
         if (fileUri == null) { toast("Choose the model file first"); return; }
         String cid = characterId();
-        if (cid.isEmpty()) { toast("Choose the model file first"); return; }
+        if (cid.isEmpty()) { toast("Type a name for the new character"); return; }
         if (fileSize <= 0) { toast("Can't read the file size — choose the file from Files / Downloads"); return; }
         if (fileSize > 2000L * 1024 * 1024) { toast("Files up to 2 GB"); return; }
         busy = true;
