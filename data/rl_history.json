@@ -60,5 +60,67 @@
     "title": "The Secret Map Adventure #Shorts",
     "url": "https://youtu.be/p7Bqe6nh77w",
     "video_id": "p7Bqe6nh77w"
+  },
+  {
+    "attributes": {
+      "action": [
+        "walk",
+        "idle",
+        "pick_up",
+        "wave"
+      ],
+      "background": [
+        "sunny_park",
+        "forest",
+        "beach"
+      ],
+      "background_category": [
+        "outdoor"
+      ],
+      "character": [
+        "luna",
+        "kai",
+        "eli"
+      ],
+      "character_category": [
+        "human"
+      ],
+      "duration_bucket": [
+        "short_1m"
+      ],
+      "expression": [
+        "neutral"
+      ],
+      "first_action": [
+        "walk",
+        "idle"
+      ],
+      "first_background_category": [
+        "outdoor"
+      ],
+      "first_expression": [
+        "neutral"
+      ],
+      "genre": [
+        "adventure"
+      ],
+      "music_mood": [
+        "adventure"
+      ],
+      "scene_count_bucket": [
+        "few_scenes"
+      ],
+      "voice_profile": [
+        "boy"
+      ]
+    },
+    "metrics": null,
+    "privacy_status": "public",
+    "published_at": "2026-12-05T08:02:30.463343Z",
+    "reward": null,
+    "scored": false,
+    "title": "The Golden Key Quest #Shorts",
+    "url": "https://youtu.be/th8juiXkQeY",
+    "video_id": "th8juiXkQeY"
   }
 ]
