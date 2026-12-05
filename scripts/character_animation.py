@@ -216,3 +216,21 @@ def lip_sync(face, lines):
             mouth.keyframe_insert("scale", frame=F(t))
         mouth.scale = (bs[0], bs[1], bs[2] * 0.4)
         mouth.keyframe_insert("scale", frame=F(start + dur + 0.15))
+
+
+def bake_face(face, plan, frames):
+    """Key a face_motion.FacePlan on the given frames (every rendered frame)."""
+    for f in frames:
+        c = plan.sample((f - 1) / FPS)
+        for side in ("L", "R"):
+            brow = face[f"brow{side}"]; base = face[f"brow{side}_base"]
+            brow.location = (base[0], base[1], base[2] + c["brow_raise"])
+            brow.keyframe_insert("location", frame=f)
+            brow.rotation_euler = (c["brow_tilt"] if side == "L" else -c["brow_tilt"], 0, 0)
+            brow.keyframe_insert("rotation_euler", frame=f)
+            eye = face[f"eye{side}"]; bs = face[f"eye{side}_scale"]
+            eye.scale = (bs[0], bs[1], bs[2] * c["eye"])
+            eye.keyframe_insert("scale", frame=f)
+        mouth = face["mouth"]; ms = face["mouth_scale"]
+        mouth.scale = (ms[0], ms[1] * c["mouth_width"], ms[2] * c["mouth_open"])
+        mouth.keyframe_insert("scale", frame=f)

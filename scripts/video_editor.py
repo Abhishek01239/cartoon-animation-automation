@@ -25,7 +25,7 @@ def build_captions_ass(plan: dict[str, Any], audio_timeline: dict[str, Any], out
     ]
     title = str(plan.get("title", "")).replace("{", "").replace("}", "")
     if title:
-        lines.append(f"Dialogue: 0,{_ass_time(0)},{_ass_time(3)},Hook,{title}")
+        lines.append(f"Dialogue: 0,{_ass_time(0)},{_ass_time(3)},Hook,{{\\fad(0,300)}}{title}")
     speakers = {}
     for line in audio_timeline.get("timeline", []):
         sp = line.get("speaker", "")
@@ -33,7 +33,7 @@ def build_captions_ass(plan: dict[str, Any], audio_timeline: dict[str, Any], out
         start = float(line["start"]); end = start + float(line["duration"]) + 0.2
         text = str(line.get("text", "")).replace("{", "").replace("}", "").replace("\n", " ")
         name = names.get(sp, sp)
-        lines.append(f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},Cap,{{\\c{speakers[sp]}}}{name}: {text}")
+        lines.append(f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},Cap,{{\\fad(150,150)\\c{speakers[sp]}}}{name}: {text}")
     return "\n".join(lines) + "\n"
 
 def make_thumbnail(plan: dict[str, Any], frames_dir: Path | str, output_path: Path | str) -> Path | None:

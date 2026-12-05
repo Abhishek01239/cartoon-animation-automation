@@ -16,10 +16,12 @@ import bpy
 from mathutils import Vector
 import character_animation
 import look_dev
-from character_animation import (F, key_bone, key_obj, set_expression, blink, lip_sync, move_along)
+from character_animation import (F, key_bone, key_obj, bake_face, move_along)
 from physics_motion import (Motion, PERSONAL_SPACE, separate_target, detour_path, frame_of,
                             lerp_angle, wrap_angle, smoothstep, lerp, clamp_to_walk_area,
                             choreograph, REST_YAW, CHEST_POS)
+from camera_plan import camera_track
+from face_motion import face_plans
 
 import cast as series_cast
 
@@ -762,97 +764,34 @@ def bake_motion(ch, motion, frames):
         for bone in ("upper_arm.L", "upper_arm.R", "forearm.L", "forearm.R"):
             _key_pose_bone(arm, bone, f, rot=tuple(s[bone]))
 
-# Framing per shot type: (distance, camera height, lens mm, target height, f-stop)
-FRAMING = {
-    "wide_establishing": (9.0, 2.6, 24, 1.0, 8.0), "wide_finale": (7.0, 2.2, 24, 1.0, 8.0),
-    "tracking_side": (4.6, 1.45, 28, 1.05, 4.0), "medium_two_shot": (3.8, 1.45, 30, 1.1, 4.0),
-    "reaction": (3.0, 1.45, 34, 1.2, 3.2), "over_shoulder": (2.5, 1.7, 30, 0.9, 3.2),
-    "low_angle": (3.0, 0.55, 26, 1.25, 4.0), "closeup_reaction": (2.4, 1.5, 40, 1.45, 2.4),
-    "object_closeup": (1.3, 0.75, 45, 0.25, 2.0),
-}
-MAX_SIDE_SWING = math.radians(40)   # camera stays on the scenery side (looking roughly +Y)
-
-def _azimuth_for(typ, pts, yaws):
-    """Direction from subject to camera. Two-shots sit perpendicular to the line between
-    the characters (180-degree rule) so nobody hides behind anyone; singles favour the face."""
-    base = -math.pi / 2
-    if len(pts) >= 2 and typ not in ("wide_establishing", "wide_finale"):
-        dx = pts[1][0] - pts[0][0]; dy = pts[1][1] - pts[0][1]
-        if math.hypot(dx, dy) > 0.2:
-            perp = math.atan2(dy, dx) - math.pi / 2
-            if math.cos(wrap_angle(perp - base)) < 0:
-                perp += math.pi
-            base = perp
-    elif len(pts) == 1 and typ in ("closeup_reaction", "reaction", "medium_two_shot"):
-        base = lerp_angle(yaws[0], base, 0.5)
-    d = wrap_angle(base + math.pi / 2)
-    return -math.pi / 2 + max(-MAX_SIDE_SWING, min(MAX_SIDE_SWING, d))
-
 def bake_camera(cam, target, cam_data, shots, motions, frames, width, height):
-    """Camera follows the action smoothly (damped), cuts cleanly between shots,
-    and backs off far enough to keep every acting character in frame."""
-    portrait = height > width
-    sensor_w = 36.0 * (width / height if portrait else 1.0)    # sensor fit AUTO: 36 mm on the long side
-    def subjects(shot):
-        ids = []
-        for a in shot.get("actions", []):
-            if a["character"] in motions and a["character"] not in ids:
-                ids.append(a["character"])
-        if len(ids) < 2 and shot.get("type") not in ("closeup_reaction", "object_closeup", "over_shoulder"):
-            ids += [c for c in motions if c not in ids]
-        return ids or list(motions)
-    track = {}
-    step = 1.0 / FPS
-    for shot in shots:
-        s0 = float(shot["start"]); s1 = float(shot["end"]); typ = shot.get("type", "medium_two_shot")
-        dist0, cam_h, lens, tz, fstop = FRAMING.get(typ, FRAMING["medium_two_shot"])
-        ids = subjects(shot)
-        hfov = 2 * math.atan(sensor_w / 2 / lens)
-        smooth = None
-        tm = s0 + 0.6 * (s1 - s0)
-        mid_roots = [motions[c].root_at(tm) for c in ids]
-        az = _azimuth_for(typ, [r[:2] for r in mid_roots], [r[2] for r in mid_roots])   # fixed per shot
-        n = max(1, int(round((s1 - s0) * FPS)))
-        for i in range(n + 1):
-            t = s0 + i * step
-            roots = [motions[c].root_at(t) for c in ids]
-            pts = [r[:2] for r in roots]
-            c = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
-            k = 1 - math.exp(-step / 0.5)
-            smooth = c if smooth is None else (smooth[0] + (c[0] - smooth[0]) * k, smooth[1] + (c[1] - smooth[1]) * k)
-            spread = max((math.dist(a, b) for a in pts for b in pts), default=0.0)
-            dist = dist0
-            if typ not in ("closeup_reaction", "object_closeup", "over_shoulder"):
-                dist = max(dist0, (spread / 2 + 0.75) / math.tan(hfov / 2))
-            if typ == "tracking_side":   # gentle dolly across the shot
-                along = (smoothstep(i / n) - 0.5) * 1.2
-                pos_xy = (smooth[0] + math.cos(az) * dist + along, smooth[1] + math.sin(az) * dist)
-            else:
-                pos_xy = (smooth[0] + math.cos(az) * dist, smooth[1] + math.sin(az) * dist)
-            avg_scale = sum(motions[c].scale for c in ids) / len(ids)
-            tgt = (smooth[0], smooth[1], tz * (avg_scale if typ != "object_closeup" else 1.0))
-            if typ == "object_closeup":
-                tgt = (KEY_POS[0], KEY_POS[1], tz)
-                pos_xy = (KEY_POS[0] + math.cos(az) * dist, KEY_POS[1] + math.sin(az) * dist)
-            elif typ == "over_shoulder" and ids:
-                a = motions[ids[0]].root_at(t)
-                look = (CHEST_POS[0], CHEST_POS[1])
-                ang = math.atan2(look[1] - a[1], look[0] - a[0])
-                pos_xy = (a[0] - math.cos(ang) * dist + math.cos(ang - math.pi / 2) * 0.75,
-                          a[1] - math.sin(ang) * dist + math.sin(ang - math.pi / 2) * 0.75)
-                tgt = (look[0], look[1], tz)
-            ch_h = cam_h if typ in ("object_closeup", "low_angle") else cam_h * (0.55 + 0.45 * avg_scale)
-            track[frame_of(t)] = ((pos_xy[0], pos_xy[1], ch_h), tgt, lens, fstop)
+    """Key the planned camera (camera_plan: spring-damped, checked before render) on the given frames.
+
+    Keys are LINEAR inside a shot, so motion blur sees the real camera move, and
+    CONSTANT on the last frame before a cut, so a cut never smears across shots."""
+    track = camera_track(shots, motions, width, height)
     keys = sorted(track)
+    def entry(f):
+        if f in track:
+            return track[f]
+        return track[keys[-1]] if f > keys[-1] else track[keys[0]]
+    cut_before = set()
     for f in frames:
-        k = f if f in track else max([x for x in keys if x <= f] or keys[:1])
-        pos, tgt, lens, fstop = track[k]
+        pos, tgt, lens, fstop, si = entry(f)
         cam.location = pos; cam.keyframe_insert("location", frame=f)
         target.location = tgt; target.keyframe_insert("location", frame=f)
         cam_data.lens = lens; cam_data.keyframe_insert("lens", frame=f)
         cam_data.dof.aperture_fstop = fstop; cam_data.dof.keyframe_insert("aperture_fstop", frame=f)
+        if entry(f + 1)[4] != si:
+            cut_before.add(f)
     for o in (cam, target, cam_data):
-        set_constant_interpolation(o)
+        ad = getattr(o, "animation_data", None)
+        action = getattr(ad, "action", None) if ad else None
+        if action is None:
+            continue
+        for fc in _action_fcurves(action):
+            for kp in fc.keyframe_points:
+                kp.interpolation = "CONSTANT" if int(round(kp.co[0])) in cut_before else "LINEAR"
 
 def set_constant_interpolation(idblock, path_prefix=""):
     """Constant keys: camera cuts and constraint switches happen exactly on the frame."""
@@ -1053,19 +992,12 @@ def main():
         key_obj(c, 0, loc=loc); key_obj(c, duration, loc=(loc[0] + 1.2 + i * 0.4, loc[1], loc[2]))
 
     # faces + lip sync
-    lines_by_speaker = {cid: [] for cid in chars}
-    for line in audio["timeline"]:
-        lines_by_speaker[line["speaker"]].append(line)
+    # Faces: continuous expression/blink/lip-sync channels (face_motion), keyed on every
+    # rendered frame, so expressions glide, blinks are quick and chunks join seamlessly.
+    extra = [(cid, open_time + 0.3, "happy") for cid in chars] if open_time is not None else []
+    plans = face_plans(list(chars), audio, duration, extra)
     for cid, ch in chars.items():
-        set_expression(ch["face"], "neutral", 0)
-        blink(ch["face"], 0, duration)
-        lip_sync(ch["face"], lines_by_speaker[cid])
-    for line in audio["timeline"]:
-        ch = chars[line["speaker"]]
-        set_expression(ch["face"], line.get("emotion", "neutral"), float(line["start"]))
-    if open_time is not None:
-        for ch in chars.values():
-            set_expression(ch["face"], "happy", open_time + 0.3)
+        bake_face(ch["face"], plans[cid], bake_frames)
 
     # Animation polish: clamped Bezier handles prevent overshoot and stray movement.
     def _all_fcurves(action):

@@ -1,4 +1,4 @@
-import json, sys, unittest
+import json, os, sys, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from scene_planner import validate_story, build_render_plan, StoryValidationError
@@ -141,12 +141,22 @@ class Test3DPipeline(unittest.TestCase):
             self.assertFalse(report["audio_ok"])
             self.assertFalse(report["passed"])
 
+    def test_pop_detector(self):
+        from quality_control import find_pops
+        smooth = [0.0] + [2.0 + 0.1 * (i % 5) for i in range(200)]
+        self.assertEqual(find_pops(smooth, set())["pop_frames"], [])
+        popped = list(smooth); popped[120] = 25.0          # e.g. a chunk seam that does not match
+        self.assertEqual(find_pops(popped, set())["pop_frames"], [120])
+        self.assertEqual(find_pops(popped, {120})["pop_frames"], [])   # a planned cut is fine
+        frozen = list(smooth); frozen[50] = 0.0
+        self.assertEqual(find_pops(frozen, set())["freeze_frames"], [50])
+
     @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
     def test_combine_then_qc_passes_good_video(self):
         from video_editor import combine
         with tempfile.TemporaryDirectory() as td:
             work = Path(td); frames = work / "frames"; frames.mkdir()
-            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=90x160:r=30:d=6.04",
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "gradients=s=90x160:r=30:d=6.04:speed=0.03",
                             "-q:v", "3", str(frames / "frame_%04d.jpg")], check=True)
             music, line = work / "music.wav", work / "line.wav"
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=220:d=6", str(music)], check=True)
@@ -227,6 +237,49 @@ class TestPhysicsMotion(unittest.TestCase):
                                   {c: START_POSITIONS[c] for c in ids}, True)
             report = pm.validate_motion(chor["motions"], 60.0)
             self.assertTrue(report["passed"], (seed, report))
+            smooth = pm.validate_smoothness(chor["motions"], 60.0)
+            self.assertEqual(smooth["violations"], [], (seed, smooth))
+            import camera_plan as cp
+            for i, sh in enumerate(shots):
+                sh["type"] = list(cp.FRAMING)[(seed + i) % len(cp.FRAMING)]
+            cam = cp.validate_camera(cp.camera_track(shots, chor["motions"], 1080, 1920))
+            self.assertEqual(cam["violations"], [], (seed, cam))
+
+    def test_render_chunks_compute_identical_motion(self):
+        """Every chunk is a separate process: poses must not depend on Python's hash seed."""
+        code = ("import sys, json; sys.path.insert(0, 'scripts'); import main\n"
+                "from scene_planner import build_render_plan; from groq_story import load_story_file\n"
+                "import physics_motion as pm, cast\n"
+                "story = load_story_file('config/sample_story.json')\n"
+                "plan = build_render_plan(story, settings={'video': {'fps': 30}}, target_duration=60.0)\n"
+                "ids = [c['id'] for c in story['characters'] if c['id'] != 'dog']\n"
+                "ch = pm.choreograph(story, plan['shots'], {'timeline': []}, {c: cast.scale_of(c) for c in ids},"
+                " dict(cast.START_POSITIONS), False)\n"
+                "print(json.dumps([ch['motions'][c].sample(t / 30.0)['upper_arm.L'] + [ch['motions'][c].sample(t / 30.0)['hip_shift']]"
+                " for c in ids for t in (119, 120, 121, 900)]))\n")
+        outs = []
+        for seed in ("1", "2"):
+            env = dict(os.environ, PYTHONHASHSEED=seed)
+            outs.append(subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env,
+                                       capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(outs[0], outs[1])
+
+    def test_face_animation_is_smooth_and_natural(self):
+        from face_motion import FacePlan
+        lines = [{"start": 2.0, "duration": 2.0, "text": "Hello there Biscuit", "emotion": "surprised"}]
+        fp = FacePlan("leo", [(2.0, "surprised"), (6.0, "sad")], lines, 12.0)
+        self.assertEqual(fp.blinks, FacePlan("leo", [(2.0, "surprised"), (6.0, "sad")], lines, 12.0).blinks)
+        self.assertGreaterEqual(len(fp.blinks), 2)
+        b = fp.blinks[0]
+        self.assertLess(fp.sample(b)["eye"], 0.3)                     # shut at the blink...
+        self.assertGreater(fp.sample(b + 0.25)["eye"], 0.85)          # ...open again within 0.25 s
+        self.assertGreater(fp.sample(b - 0.2)["eye"], 0.85)           # and not slowly closing before it
+        prev = None
+        for i in range(0, 12 * 120):                                  # brows glide, never jump
+            v = fp.sample(i / 120)["brow_raise"]
+            if prev is not None:
+                self.assertLess(abs(v - prev), 0.004)
+            prev = v
 
 if __name__ == "__main__":
     unittest.main()

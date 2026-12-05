@@ -16,7 +16,7 @@ The rules (speed limits, cadence, no overlaps) are plain functions so they can b
 unit-tested without Blender.
 """
 from __future__ import annotations
-import bisect, copy, math
+import bisect, copy, math, zlib
 from dataclasses import dataclass, field
 
 FPS = 30
@@ -30,13 +30,23 @@ HIP_HALF_WIDTH = 0.135   # lateral foot offset from the body centre
 # Gait rules (metres / seconds, for the reference rig).
 MAX_WALK_SPEED = 1.45    # brisk walk; anything faster is shortened, never run-slid
 MIN_WALK_SPEED = 0.55
+MAX_WALK_ACCEL = 2.2      # m/s^2: how quickly a person gets up to speed or stops
 PREFERRED_SPEED = 0.95
-LAND_AHEAD = 0.6         # foot lands this fraction of a step ahead of the body
-SWING_FRACTION = 0.8     # swing lasts this many step lengths of body travel
+LAND_AHEAD = 0.5         # foot lands half a step ahead of the body...
+SWING_FRACTION = 1.0     # ...and swings for one step of body travel: feet stay within +-half a step
+STRIDE_SCALE = 0.85      # cartoon legs are short: shorter, quicker steps than a real adult
+HIP_FILTER_S = 0.12      # hip height is low-passed over this window (no bobbing twitch)
 MAX_WALK_TURN_RATE = 3.0  # rad/s while walking
+MAX_TURN_ACCEL = 16.0     # rad/s^2: turns ease in and out, never start at full speed
 PERSONAL_SPACE = 0.75    # characters never end a move closer than this
 WALK_AREA = (-7.0, 4.2, -1.3, 1.7)   # x_min, x_max, y_min, y_max of walkable ground
 KEY_POS = (0.5, 0.2)                 # where the pick-up prop rests
+
+
+def smooth_min(a: float, b: float, k: float = 0.03) -> float:
+    """min() without a kink, never above the true minimum (so legs still reach)."""
+    h = max(k - abs(a - b), 0.0) / k
+    return min(a, b) - h * h * k * 0.25
 
 
 def smoothstep(x: float) -> float:
@@ -67,8 +77,8 @@ def cadence_for(speed: float) -> float:
 
 
 def step_length(speed: float) -> float:
-    """Step length (reference rig) for a walking speed: speed / cadence."""
-    return speed / cadence_for(speed)
+    """Step length (reference rig) for a walking speed: speed / cadence, scaled to the cartoon leg."""
+    return STRIDE_SCALE * speed / cadence_for(speed)
 
 
 def clamp_to_walk_area(p: tuple[float, float]) -> tuple[float, float]:
@@ -284,7 +294,7 @@ class Motion:
         t0 = max(t0, self.time)
         dur = 0.35 + 0.45 * abs(delta) / math.pi
         self.hold_until(t0)
-        n = 8
+        n = max(8, int(round(dur * FPS)))      # a key every frame: the smoothstep stays smooth
         for i in range(1, n + 1):
             u = i / n
             self._key(t0 + dur * u, self.pos[0], self.pos[1], self.yaw + delta * smoothstep(u))
@@ -310,7 +320,10 @@ class Motion:
         shortened. Returns (end_time, end_position).
         """
         t0 = max(t0, self.time)
-        path = Polyline([self.pos] + [tuple(p) for p in points[1:]] if points else [self.pos])
+        pts = [self.pos] + [tuple(p) for p in points[1:]] if points else [self.pos]
+        if len(pts) > 2:
+            pts = _chaikin(pts, 3)                     # round every corner: no instant change of direction
+        path = Polyline(pts)
         if path.length < 0.05:
             return (t0, self.pos)
         first_heading = path.at(0.02)[2]
@@ -323,9 +336,11 @@ class Motion:
             length = vmax * avail * 0.98
         speed = max(vmin, min(vmax, length / avail if length / avail > PREFERRED_SPEED * self.scale * 0.8
                                  else PREFERRED_SPEED * self.scale))
-        dur = length / speed
-        ramp = min(0.45, dur / 3)
-        dur += ramp                                    # trapezoid profile: accel + decel
+        accel = MAX_WALK_ACCEL * self.scale
+        speed = min(speed, math.sqrt(accel * length))  # short shuffles are slow, never a jolt
+        ramp = max(0.3, speed / accel)                 # time to speed up (and to slow down)
+        dur = length / speed + ramp                    # trapezoid profile: accel + cruise + decel
+        ramp = min(ramp, dur / 2)
         v_peak = length / (dur - ramp)
 
         def s_at(tt):
@@ -350,11 +365,15 @@ class Motion:
         # Root keys every frame of the walk.
         nframes = max(2, int(dur * FPS))
         yaw = self.yaw
-        max_step = MAX_WALK_TURN_RATE * dur / nframes     # people lean into curves, never snap
+        dt = dur / nframes
+        yaw_rate = 0.0
         for i in range(1, nframes + 1):
             tt = dur * i / nframes
             _x, _y, h = path.at(min(length, s_at(tt) + 0.15))  # look slightly ahead along the path
-            yaw += max(-max_step, min(max_step, wrap_angle(h - yaw)))
+            # Steer like a body: turning speed is limited AND builds up / dies down gradually.
+            want = max(-MAX_WALK_TURN_RATE, min(MAX_WALK_TURN_RATE, 5.0 * wrap_angle(h - yaw)))
+            yaw_rate += max(-MAX_TURN_ACCEL * dt, min(MAX_TURN_ACCEL * dt, want - yaw_rate))
+            yaw += yaw_rate * dt
             px, py, _ = path.at(s_at(tt))
             self._key(t0 + tt, px, py, yaw)
 
@@ -456,41 +475,94 @@ class Motion:
     def walking_at(self, t):
         return any(a <= t <= b for a, b in self.walks)
 
+    def _hip_need(self, t: float) -> float:
+        """Highest hip that still lets both legs reach their feet (and follows squats)."""
+        x, y, yaw = self.root_at(t)
+        sc = self.scale
+        reach = 0.985 * LEG_LENGTH * sc
+        hip_z = HIP_HEIGHT * sc
+        for side, sgn in (("L", 1), ("R", -1)):
+            hx, hy = self._lateral((x, y), yaw, sgn)
+            fx, fy, fz, _fyaw, _p = self.foot_sample(side, t)
+            d = math.hypot(fx - hx, fy - hy)
+            hip_z = min(hip_z, math.sqrt(max(0.0, reach * reach - d * d)) + fz)
+        return min(hip_z, HIP_HEIGHT * sc - self.squat_amount(t) * self.squat_depth())
+
+    def hip_height(self, t: float) -> float:
+        """Hip height, low-passed so it never twitches: the average of a moving minimum.
+
+        Every value of the moving minimum near t is <= the need at t, so the average is
+        too: the legs always still reach their planted feet.
+        """
+        sig = (len(self.root_keys), len(self.feet["L"]), len(self.feet["R"]), len(self.squats), self.time,
+               self.root_keys[-1], self.feet["L"][-1].t_land if self.feet["L"] else 0.0)
+        cache = getattr(self, "_hip_cache", None)
+        if cache is None or cache[0] != sig:
+            rate = 120.0
+            end = max([self.time, self.root_keys[-1][0]] + [ev.t_land for sd in "LR" for ev in self.feet[sd]] +
+                      [sq[3] for sq in self.squats]) + 1.0
+            n = int(end * rate) + 1
+            need = [self._hip_need(i / rate) for i in range(n)]
+            h = int(HIP_FILTER_S * rate)
+            from collections import deque
+            mins = [0.0] * n; dq = deque()
+            for i in range(n + h):                     # sliding-window minimum over [i-2h, i] -> centred at i-h
+                if i < n:
+                    while dq and need[dq[-1]] >= need[i]:
+                        dq.pop()
+                    dq.append(i)
+                while dq[0] < i - 2 * h:
+                    dq.popleft()
+                c = i - h
+                if 0 <= c < n:
+                    mins[c] = need[dq[0]]
+            pre = [0.0]
+            for v in mins:
+                pre.append(pre[-1] + v)
+            smooth = []
+            for i in range(n):                          # centred box average of the moving minimum
+                a = max(0, i - h); b = min(n, i + h + 1)
+                smooth.append((pre[b] - pre[a]) / (b - a))
+            cache = (sig, rate, smooth)
+            self._hip_cache = cache
+        _, rate, smooth = cache
+        x = max(0.0, t * rate)
+        i = min(len(smooth) - 2, int(x)); a = min(1.0, x - i)
+        return smooth[i] * (1 - a) + smooth[i + 1] * a
+
+    def walk_weight(self, t: float, ramp: float = 0.35) -> float:
+        w = 0.0
+        for t0, t1 in self.walks:
+            if t0 - 0.01 <= t <= t1 + 0.01:
+                r = min(ramp, (t1 - t0) / 2)
+                w = max(w, min(smoothstep((t - t0) / r), smoothstep((t1 - t) / r)))
+        return w
+
     def sample(self, t: float) -> dict:
         x, y, yaw = self.root_at(t)
         feet = {s: self.foot_sample(s, t) for s in ("L", "R")}
         sc = self.scale
-        # Hip height: as high as possible while both legs still reach their feet.
-        reach = 0.985 * LEG_LENGTH * sc
-        hip_z = HIP_HEIGHT * sc
         fwd = (math.cos(yaw), math.sin(yaw))
-        forward_offset = {}
-        for side, sgn in (("L", 1), ("R", -1)):
-            hx, hy = self._lateral((x, y), yaw, sgn)
-            fx, fy, fz, _fyaw, _p = feet[side]
-            d = math.hypot(fx - hx, fy - hy)
-            need = math.sqrt(max(0.0, reach * reach - d * d)) + fz
-            hip_z = min(hip_z, need)
-            forward_offset[side] = (fx - x) * fwd[0] + (fy - y) * fwd[1]
+        forward_offset = {s_: (feet[s_][0] - x) * fwd[0] + (feet[s_][1] - y) * fwd[1] for s_ in ("L", "R")}
         squat = self.squat_amount(t)
-        hip_z = min(hip_z, HIP_HEIGHT * sc - squat * self.squat_depth())
-        hip_drop = HIP_HEIGHT * sc - hip_z
-        walking = self.walking_at(t)
-        speed_lean = 0.07 if walking else 0.0
+        hip_drop = HIP_HEIGHT * sc - self.hip_height(t)
+        w = self.walk_weight(t)          # 0 standing .. 1 walking, eased: nothing switches in one frame
+        speed_lean = 0.07 * w
         # Arms counter-swing the legs (left arm back when the left foot is forward).
-        arm = {s: max(-0.55, min(0.55, 1.6 * forward_offset[s] / sc)) if walking else 0.0 for s in ("L", "R")}
+        arm = {s_: w * max(-0.55, min(0.55, 1.6 * forward_offset[s_] / sc)) for s_ in ("L", "R")}
         breath = math.sin(2 * math.pi * t / 3.6)
-        sway = math.sin(2 * math.pi * t / 2.6 + (hash(self.cid) % 7))
+        sway = math.sin(2 * math.pi * t / 2.6 + (zlib.crc32(self.cid.encode()) % 7))   # same in every render process
+        idle = 1.0 - w
         ch = {
             "root": (x, y, yaw),
             "feet": feet,
             "hip_drop": hip_drop,
-            "hip_shift": 0.0 if walking else 0.012 * sc * sway,
+            "hip_shift": 0.012 * sc * sway * idle,
             "spine": (-0.04 - speed_lean - 0.62 * squat + 0.012 * breath,
-                      0.10 * (forward_offset["R"] - forward_offset["L"]) / sc if walking else 0.0),
-            "head": (0.03 * breath + 0.30 * squat, 0.04 * sway if not walking else 0.0),
-            "upper_arm.L": [0.0, 0.0, arm["L"] + (0.04 * sway if not walking else 0.0)],
-            "upper_arm.R": [0.0, 0.0, arm["R"] - (0.04 * sway if not walking else 0.0)],
+                      0.10 * w * (forward_offset["R"] - forward_offset["L"]) / sc),
+            "head": (0.03 * breath + 0.30 * squat, 0.04 * sway * idle),
+            "upper_arm.L": [0.0, 0.0, arm["L"] + 0.04 * sway * idle],
+            "upper_arm.R": [0.0, 0.0, arm["R"] - 0.04 * sway * idle],
             "forearm.L": [0.0, 0.0, -0.22 - 0.25 * max(0.0, -arm["L"])],
             "forearm.R": [0.0, 0.0, -0.22 - 0.25 * max(0.0, -arm["R"])],
         }
@@ -498,7 +570,9 @@ class Motion:
         for g in self.gestures:
             if not (g.t0 - 0.01 <= t <= g.t1 + 0.01):
                 continue
-            w = min(smoothstep((t - g.t0) / 0.3), smoothstep((g.t1 - t) / 0.3))
+            blend = 0.3 if g.kind == "talk" else 0.55          # big arm moves take longer to raise and lower
+            blend = min(blend, max(0.05, (g.t1 - g.t0) / 2))
+            w = min(smoothstep((t - g.t0) / blend), smoothstep((g.t1 - t) / blend))
             if g.kind == "reach":
                 w = squat
                 pose = {"upper_arm.R": [0.0, 0.0, -0.85], "forearm.R": [0.0, 0.0, -0.25],
@@ -513,7 +587,7 @@ class Motion:
                 slow = math.sin(2 * math.pi * (t - g.t0) / 2.1 + 0.6)
                 pose = {"upper_arm.R": [0.0, 0.0, -0.42 + 0.16 * beat], "forearm.R": [0.0, 0.0, -0.70 + 0.18 * beat],
                         "upper_arm.L": [0.0, 0.0, -0.08 + 0.06 * slow]}
-                ch["head"] = (ch["head"][0] + 0.035 * beat, ch["head"][1] + 0.03 * slow)
+                ch["head"] = (ch["head"][0] + 0.035 * beat * w, ch["head"][1] + 0.03 * slow * w)
             for bone, rot in pose.items():
                 ch[bone] = [lerp(a, b, w) for a, b in zip(ch[bone], rot)]
         return ch
@@ -658,3 +732,52 @@ def validate_motion(motions: dict, duration: float, fps: int = FPS) -> dict:
     report["violations"] = violations
     report["passed"] = not violations
     return report
+
+
+# ---------------------------------------------------------------------------
+# Smoothness: no pops, twitches or jerks in any joint, checked before rendering
+# ---------------------------------------------------------------------------
+# Largest allowed frame-to-frame change of velocity (units/s^2) per channel group.
+# Natural motion (walk cycles, gestures, breathing) stays well below these; a pop
+# (a value that jumps between two frames) or a snapped pose goes far above.
+SMOOTH_LIMITS = {"root": 7.0, "yaw": 35.0, "hips": 8.0, "spine": 40.0, "head": 25.0, "arms": 110.0, "feet": 60.0}
+
+
+def _channels(s: dict) -> dict:
+    out = {"root": [s["root"][0], s["root"][1]], "yaw": [s["root"][2]],
+           "hips": [s["hip_drop"], s["hip_shift"]], "spine": list(s["spine"]), "head": list(s["head"]),
+           "arms": [v for b in ("upper_arm.L", "upper_arm.R", "forearm.L", "forearm.R") for v in s[b]],
+           "feet": [v for side in ("L", "R") for v in s["feet"][side][:3]]}
+    return out
+
+
+def smoothness_metrics(motions: dict, duration: float, fps: int = FPS) -> dict:
+    """Worst acceleration (second difference x fps^2) per channel group, over all characters."""
+    worst = {k: 0.0 for k in SMOOTH_LIMITS}
+    where = {}
+    n = int(duration * fps) + 1
+    for cid, m in motions.items():
+        hist = []
+        for i in range(n):
+            ch = _channels(m.sample(i / fps))
+            hist.append(ch)
+            if len(hist) < 3:
+                continue
+            a, b, c = hist[-3], hist[-2], hist[-1]
+            for g in worst:
+                for va, vb, vc in zip(a[g], b[g], c[g]):
+                    d1 = vb - va; d2 = vc - vb
+                    if g == "yaw":
+                        d1 = wrap_angle(d1); d2 = wrap_angle(d2)
+                    acc = abs(d2 - d1) * fps * fps
+                    if acc > worst[g]:
+                        worst[g] = acc; where[g] = (cid, round((i - 1) / fps, 2))
+            hist.pop(0)
+    return {"worst": {k: round(v, 2) for k, v in worst.items()}, "where": where}
+
+
+def validate_smoothness(motions: dict, duration: float, fps: int = FPS) -> dict:
+    m = smoothness_metrics(motions, duration, fps)
+    violations = [f"{g} popped ({v:.0f} units/s^2 at {m['where'][g][0]} t={m['where'][g][1]}s)"
+                  for g, v in m["worst"].items() if v > SMOOTH_LIMITS[g]]
+    return {"max_acceleration": m["worst"], "violations": violations}

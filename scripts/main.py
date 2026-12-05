@@ -24,7 +24,8 @@ from quality_control import dialogue_overflow, run_qc, write_report
 from render_engine import IncompleteRender, render_all, render_frames
 from rl_feedback import guidance_and_genre, record_upload, refresh_from_analytics, rl_settings
 from scene_planner import START_POSITIONS, build_render_plan, load_json, write_json
-from physics_motion import choreograph, validate_motion
+from physics_motion import choreograph, validate_motion, validate_smoothness
+from camera_plan import camera_track, validate_camera
 from sound_engine import prepare_audio
 from video_editor import combine, make_thumbnail
 from youtube_publisher import publish_video
@@ -105,7 +106,18 @@ def physics_check(plan: dict, audio_timeline: dict) -> dict:
                  for i, c in enumerate(story["characters"])}
     with_chest = any(a.get("action") == "unlock" for s in plan["shots"] for a in s.get("actions", []))
     chor = choreograph(story, plan["shots"], audio_timeline, scales, positions, with_chest)
-    return validate_motion(chor["motions"], float(plan["duration_seconds"]))
+    duration = float(plan["duration_seconds"])
+    report = validate_motion(chor["motions"], duration)
+    # Smoothness: no joint may pop or jerk, and the camera must glide inside every shot.
+    smooth = validate_smoothness(chor["motions"], duration)
+    video = plan.get("video", {})
+    cam = validate_camera(camera_track(plan["shots"], chor["motions"],
+                                       int(video.get("width", 1080)), int(video.get("height", 1920))))
+    report["max_acceleration"] = smooth["max_acceleration"]
+    report["camera"] = {k: v for k, v in cam.items() if k != "violations"}
+    report["violations"] = report["violations"] + smooth["violations"] + cam["violations"]
+    report["passed"] = not report["violations"]
+    return report
 
 def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -154,10 +166,11 @@ def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
         write_json(physics, work_dir / "physics_report.json")
         log("physics", f"foot slide {physics['max_foot_slide_m']} m, min gap {physics['min_character_gap_m']} m, "
                        f"max speed {physics['max_speed_mps']} m/s, max turn {physics['max_turn_rate_rad_s']} rad/s")
+        log("smooth", f"joint accel {physics['max_acceleration']}, camera {physics['camera']}")
         if not overflow and physics["passed"]:
             break
         message = (f"Dialogue runs {overflow}s past the {plan['duration_seconds']}s video" if overflow
-                   else "Physics check failed: " + "; ".join(physics["violations"]))
+                   else "Physics/smoothness check failed: " + "; ".join(physics["violations"]))
         if attempt < attempts:
             log("prepare", f"{message}; generating a new story")
             continue
