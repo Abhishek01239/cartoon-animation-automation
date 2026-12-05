@@ -348,10 +348,40 @@ def load_model_character(cid: str, spec: dict, path: str):
     scale = spec["height"] / rig_height
     arm.scale = (scale, scale, scale)
     targets = rig_legs_ik(cid, arm)
-    mat = body.data.materials[0]
-    face = {"kind": "shader", "nodes": mat.node_tree.nodes}
+    if arm.get("face_kind") == "parts":
+        face = _parts_face(arm)
+    else:
+        face = {"kind": "shader", "nodes": body.data.materials[0].node_tree.nodes}
     hands = {s: bpy.data.objects.get(f"{cid}_hand.{s}") for s in ("L", "R")}
     return {"arm": arm, "face": face, "hands": hands, "head_mesh": body, "scale": scale, "targets": targets}
+
+
+def _parts_face(arm):
+    """Faces built from separate eye / jaw objects parented to the head bone."""
+    from mathutils import Vector
+    def rest_rot(o):
+        bone = arm.data.bones[o.parent_bone] if o.parent_type == "BONE" else None
+        r = o.matrix_basis.to_3x3()
+        return (bone.matrix_local.to_3x3() @ r) if bone else r
+    eyes, jaws = [], []
+    for n in arm.get("face_eyes", []):
+        o = bpy.data.objects.get(n)
+        if o is None:
+            continue
+        up = rest_rot(o).normalized().inverted() @ Vector((0, 0, 1))      # rig "up" in the eye's own axes
+        axis = max(range(3), key=lambda k: abs(up[k]))
+        eyes.append((o, tuple(o.scale), axis))
+    drop = float(arm.get("jaw_drop", 0.01))
+    for n in arm.get("face_jaw", []):
+        o = bpy.data.objects.get(n)
+        if o is None:
+            continue
+        bone = arm.data.bones[o.parent_bone] if o.parent_type == "BONE" else None
+        down = Vector((0, 0, -drop))
+        if bone:
+            down = bone.matrix_local.to_3x3().inverted() @ down
+        jaws.append((o, tuple(o.location), tuple(down)))
+    return {"kind": "parts", "eyes": eyes, "jaws": jaws}
 
 
 def make_character(cid: str, spec: dict):

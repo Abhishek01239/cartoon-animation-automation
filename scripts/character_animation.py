@@ -238,10 +238,27 @@ def _bake_shader_face(face, plan, frames):
                 node.outputs[0].keyframe_insert("default_value", frame=f)
 
 
+def _bake_parts_face(face, plan, frames):
+    """Separate eye / jaw meshes (imported models): eyes squash shut, the jaw drops to talk."""
+    for f in frames:
+        c = plan.sample((f - 1) / FPS)
+        for eye, base, axis in face["eyes"]:
+            sc = list(base)
+            sc[axis] = base[axis] * max(0.08, c["eye"])
+            eye.scale = sc
+            eye.keyframe_insert("scale", frame=f)
+        open_ = max(0.0, min(1.2, (c["mouth_open"] - 0.62) / 0.65))
+        for jaw, base, down in face["jaws"]:
+            jaw.location = tuple(b + d * open_ for b, d in zip(base, down))
+            jaw.keyframe_insert("location", frame=f)
+
+
 def bake_face(face, plan, frames):
     """Key a face_motion.FacePlan on the given frames (every rendered frame)."""
     if face.get("kind") == "shader":
         return _bake_shader_face(face, plan, frames)
+    if face.get("kind") == "parts":
+        return _bake_parts_face(face, plan, frames)
     for f in frames:
         c = plan.sample((f - 1) / FPS)
         for side in ("L", "R"):

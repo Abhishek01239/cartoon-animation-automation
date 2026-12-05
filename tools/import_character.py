@@ -45,6 +45,30 @@ class Frame:
         return ((x - self.cx) * self.s, (z - self.fz) * self.s)
 
 
+def import_blend_parts(path: Path, cfg):
+    """Append every visible mesh of a .blend, with its modifiers applied (mirror, solidify,
+    subdivision capped at cfg['max_subsurf']) and transforms baked in."""
+    skip = [k.lower() for k in cfg.get("skip_objects", ["backup"])]
+    with bpy.data.libraries.load(str(path), link=False) as (src, dst):
+        dst.objects = [n for n in src.objects]
+    meshes = []
+    for o in dst.objects:
+        if o is None or o.type != "MESH" or o.hide_render or any(k in o.name.lower() for k in skip):
+            continue
+        bpy.context.collection.objects.link(o)
+        for m in o.modifiers:
+            if m.type == "SUBSURF":
+                m.levels = m.render_levels = min(m.render_levels, cfg.get("max_subsurf", 1))
+        meshes.append(o)
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in meshes:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    bpy.ops.object.convert(target="MESH")
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    return meshes
+
+
 def import_model(path: Path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     ext = path.suffix.lower()
@@ -324,6 +348,7 @@ def assign_regions(body, cfg, smooth_iterations=3):
 # ---------------------------------------------------------------------------
 def build_rig(cid, cfg, frame: Frame):
     j = {k: frame.p(*v) for k, v in cfg["joints"].items()}
+    arms_deform = bool(cfg.get("arms_deform", False))
     arm_data = bpy.data.armatures.new(cid + "_rig")
     arm = bpy.data.objects.new(cid + "_rig", arm_data)
     bpy.context.collection.objects.link(arm)
@@ -339,9 +364,9 @@ def build_rig(cid, cfg, frame: Frame):
     bone("spine", arm_data.edit_bones["hips"].tail, j["neck"], "hips", True)
     bone("head", j["neck"], j["head_top"], "spine", True)
     for s in ("L", "R"):
-        # arms are kept as non-deforming bones: this model's arms are sculpted crossed
-        bone(f"upper_arm.{s}", j[f"shoulder.{s}"], j[f"elbow.{s}"], "spine", deform=False)
-        bone(f"forearm.{s}", j[f"elbow.{s}"], j[f"hand.{s}"], f"upper_arm.{s}", True, deform=False)
+        # arms deform only on T-pose models; sculpted crossed arms stay part of the chest
+        bone(f"upper_arm.{s}", j[f"shoulder.{s}"], j[f"elbow.{s}"], "spine", deform=arms_deform)
+        bone(f"forearm.{s}", j[f"elbow.{s}"], j[f"hand.{s}"], f"upper_arm.{s}", True, deform=arms_deform)
         bone(f"thigh.{s}", j[f"thigh.{s}"], j[f"knee.{s}"], "hips")
         bone(f"shin.{s}", j[f"knee.{s}"], j[f"ankle.{s}"], f"thigh.{s}", True)
         a = j[f"ankle.{s}"]
@@ -350,7 +375,7 @@ def build_rig(cid, cfg, frame: Frame):
     return arm
 
 
-def skin_weights(body, arm, cfg, frame: Frame):
+def skin_weights(body, arm, cfg, frame: Frame, arm_weights=None):
     """Smooth procedural weights from the joint layout (robust on sculpted/AI meshes,
     where automatic bone-heat weights often fail)."""
     J = cfg["joints"]
@@ -361,11 +386,23 @@ def skin_weights(body, arm, cfg, frame: Frame):
     neck_z = rz("neck"); waist_z = hip_z + 0.10 * s
     split_y = 0.5 * (frame.p(*J["thigh.L"])[1] + frame.p(*J["thigh.R"])[1])
     crotch = hip_z - 0.035 * s
-    groups = {n: body.vertex_groups.new(name=n) for n in
-              ("hips", "spine", "head", "thigh.L", "shin.L", "foot.L", "thigh.R", "shin.R", "foot.R")}
+    names = ["hips", "spine", "head", "thigh.L", "shin.L", "foot.L", "thigh.R", "shin.R", "foot.R"]
+    if arm_weights:
+        names += ["upper_arm.L", "forearm.L", "upper_arm.R", "forearm.R"]
+    groups = {n: body.vertex_groups.new(name=n) for n in names}
     for v in body.data.vertices:
         x, y, z = v.co
         w = {}
+        aw = arm_weights[v.index] if arm_weights else None
+        if aw and aw[0] > 0:
+            a, side, t = aw
+            e = smoothstep(-0.04, 0.04, t)                 # t < 0 upper arm, t > 0 forearm (elbow at 0)
+            w[f"upper_arm.{side}"] = a * (1 - e)
+            w[f"forearm.{side}"] = a * e
+            if a >= 0.999:
+                for name, val in w.items():
+                    groups[name].add([v.index], val, "REPLACE")
+                continue
         side = "L" if y > split_y else "R"
         knee = knee_l if side == "L" else knee_r
         ankle = ankle_l if side == "L" else ankle_r
@@ -388,6 +425,10 @@ def skin_weights(body, arm, cfg, frame: Frame):
             w["hips"] = body_w * (1 - sp)
             w["spine"] = body_w * sp * (1 - hd)
             w["head"] = body_w * sp * hd
+        if aw and aw[0] > 0:                               # blend zone at the shoulder
+            for k in list(w):
+                if not k.startswith(("upper_arm", "forearm")):
+                    w[k] *= (1 - aw[0])
         tot = sum(w.values()) or 1.0
         for name, val in w.items():
             if val > 1e-4:
@@ -396,12 +437,110 @@ def skin_weights(body, arm, cfg, frame: Frame):
     mod = body.modifiers.new("Armature", "ARMATURE"); mod.object = arm
 
 
+def lower_tpose_arms(body, cfg):
+    """Rotate T-pose arms down into a relaxed rest pose (smoothly blended at the shoulder).
+
+    Returns per-vertex (arm weight, side, signed distance from the elbow along the arm,
+    normalised by arm length) for skinning. Coordinates: source model, arms along +-X."""
+    tp = cfg["tpose"]
+    sx, sz = tp["shoulder_x"], tp["shoulder_z"]
+    b0, b1 = tp["blend"]
+    ang = math.radians(tp.get("down_deg", 72))
+    elbow_d, arm_len = tp["elbow_dist"], tp["arm_length"]
+    out = []
+    for v in body.data.vertices:
+        x, y, z = v.co
+        if not (tp["arm_z_min"] <= z <= tp["arm_z_max"]) or abs(x) < b0:
+            out.append(None); continue
+        side = "L" if x > 0 else "R"          # source +X becomes rig +Y = character's left
+        sg = 1 if x > 0 else -1
+        a = smoothstep(b0, b1, abs(x))
+        lx, lz = abs(x) - sx, z - sz            # relative to the shoulder pivot
+        th = -ang * a                            # rotate down (towards -Z)
+        nx = lx * math.cos(th) - lz * math.sin(th)
+        nz = lx * math.sin(th) + lz * math.cos(th)
+        v.co = (sg * (sx + nx), y, sz + nz)
+        out.append((a, side, (lx - elbow_d) / arm_len))
+    return out
+
+
+def tpose_joints(cfg):
+    """Shoulder/elbow/hand joints of the lowered arms, in source coordinates."""
+    tp = cfg["tpose"]; ang = math.radians(tp.get("down_deg", 72))
+    sx, sz, y = tp["shoulder_x"], tp["shoulder_z"], tp.get("arm_y", 0.0)
+    j = {}
+    for side, sg in (("L", 1), ("R", -1)):
+        for name, d in (("shoulder", 0.0), ("elbow", tp["elbow_dist"]), ("hand", tp["wrist_dist"])):
+            j[f"{name}.{side}"] = [sg * (sx + d * math.cos(ang)), y, sz - d * math.sin(ang)]
+    return j
+
+
+def build_parts_character(cid, cfg, frame):
+    """Multi-part T-pose model (.blend): keep its materials, lower and rig the arms, keep eyes and
+    jaw pieces separate so they can blink and talk."""
+    meshes = import_blend_parts(ROOT / cfg["source"], cfg)
+    for o in meshes:                                  # thin out over-detailed parts (e.g. shoes)
+        tris = sum(len(p.vertices) - 2 for p in o.data.polygons)
+        cap = cfg.get("max_part_tris", 12000)
+        if tris > cap:
+            bpy.context.view_layer.objects.active = o
+            d = o.modifiers.new("dec", "DECIMATE"); d.ratio = cap / tris
+            bpy.ops.object.modifier_apply(modifier="dec")
+    for mat_name, like in cfg.get("recolor", {}).items():     # e.g. hide a brand logo
+        m, ref = bpy.data.materials.get(mat_name), bpy.data.materials.get(like)
+        if m and ref and m.use_nodes and ref.use_nodes:
+            src = ref.node_tree.nodes.get("Principled BSDF"); dst = m.node_tree.nodes.get("Principled BSDF")
+            if src and dst:
+                dst.inputs["Base Color"].default_value = src.inputs["Base Color"].default_value[:]
+    face_cfg = cfg.get("face_parts", {})
+    separate = set(face_cfg.get("eyes", [])) | set(face_cfg.get("jaw", []))
+    keep = [o for o in meshes if o.name in separate]
+    join = [o for o in meshes if o.name not in separate]
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in join:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = join[0]
+    bpy.ops.object.join()
+    body = bpy.context.view_layer.objects.active
+    arm_w = lower_tpose_arms(body, cfg)
+    cfg = dict(cfg); cfg["joints"] = {**cfg["joints"], **tpose_joints(cfg)}
+    for o in [body] + keep:                          # into the rig frame
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        for v in bm.verts:
+            v.co = frame.p(*v.co)
+        bm.to_mesh(o.data); bm.free()
+        for poly in o.data.polygons:
+            poly.use_smooth = True
+    body.name = cid + "_body"
+    arm = build_rig(cid, cfg, frame)
+    skin_weights(body, arm, cfg, frame, arm_weights=[w if w else None for w in arm_w])
+    names = {"eyes": [], "jaw": []}
+    for o in keep:
+        bpy.ops.object.select_all(action="DESELECT"); o.select_set(True)
+        bpy.context.view_layer.objects.active = o
+        bpy.ops.object.origin_set(type="ORIGIN_GEOMETRY", center="BOUNDS")
+        kind = "eyes" if o.name in face_cfg.get("eyes", []) else "jaw"
+        o.name = f"{cid}_{kind}_{o.name}".replace(" ", "_")
+        names[kind].append(o.name)
+        mw = o.matrix_world.copy()
+        o.parent = arm; o.parent_type = "BONE"; o.parent_bone = "head"
+        o.matrix_world = mw
+    arm["face_kind"] = "parts"
+    arm["face_eyes"] = names["eyes"]; arm["face_jaw"] = names["jaw"]
+    arm["jaw_drop"] = face_cfg.get("jaw_drop", 0.012) * frame.s
+    return body, arm, cfg
+
+
 # ---------------------------------------------------------------------------
 def main():
     cfg_path = Path(sys.argv[sys.argv.index("--") + 1])
     cfg = json.loads(cfg_path.read_text())
     cid = cfg["id"]
     frame = Frame(cfg["transform"])
+    if cfg.get("pipeline") == "parts":
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        body, arm, cfg = build_parts_character(cid, cfg, frame)
+        return _finish(cid, cfg, frame, body, arm)
     body = import_model(ROOT / cfg["source"])
     me = body.data
     # colour regions are decided in source coordinates (where the config was measured)
@@ -425,12 +564,18 @@ def main():
     me.materials.clear(); me.materials.append(build_body_material(cid, cfg, frame))
     arm = build_rig(cid, cfg, frame)
     skin_weights(body, arm, cfg, frame)
+    arm["face_kind"] = "shader"
+    return _finish(cid, cfg, frame, body, arm)
+
+
+def _finish(cid, cfg, frame, body, arm):
+    me = body.data
     # hand anchors (props attach here)
     for s in ("L", "R"):
         e = bpy.data.objects.new(f"{cid}_hand.{s}", None); bpy.context.collection.objects.link(e)
         e.location = frame.p(*cfg["joints"][f"hand.{s}"]); e.parent = arm
-        # the sculpted arms are fixed to the chest, so the hands ride on the spine bone
-        e.parent_type = "BONE"; e.parent_bone = "spine"
+        # sculpted crossed arms are fixed to the chest, so their hands ride on the spine bone
+        e.parent_type = "BONE"; e.parent_bone = f"forearm.{s}" if cfg.get("arms_deform") else "spine"
         e.matrix_world = __import__("mathutils").Matrix.Translation(frame.p(*cfg["joints"][f"hand.{s}"]))
     height = max(v.co.z for v in me.vertices)
     arm["rig_height"] = height
