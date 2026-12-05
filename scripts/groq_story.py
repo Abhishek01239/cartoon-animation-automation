@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from asset_manager import PROJECT_ROOT, catalog_summary
-from scene_planner import StoryValidationError, validate_story
+from scene_planner import HUMAN_IDS, StoryValidationError, validate_story
 
 DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_MODEL = "openai/gpt-oss-120b"
@@ -55,6 +55,7 @@ def _messages(genre: str, duration_seconds: int, catalog: dict, avoid_titles: li
         "dialogue:[{speaker,text,emotion,start}]}]}. "
         "Invent 2-4 BRAND-NEW human characters for every story with new names and a detailed spec each: age_group (child/teen/adult/elder), height 1.2-2.1, girl true/false, skin/hair/top/bottom/shoes as [r,g,b] 0-1 colours, hair_style one of spiky/curly/long/bun/bald/slick/short, accessories from glasses/mustache/headband/flower/hoodie/vest/cardigan/coat/cane/skirt/collar, voice one of boy/girl/elder/villain/narrator. Character ids are lowercase slugs of their names. You may also include dog (loyal dog, actions walk/idle/look only, never speaks). Make every character visually distinct. "
         "Environments: sunny_park, schoolyard, beach, kitchen, living_room, forest. "
+        "Scene style reference (original scenes only, never copy reference characters): warm storybook 3D; cozy wooden cottage interiors with bookshelves, fireplace, armchair, rugs and lived-in props; sunlit forest/garden exteriors with lush trees, fences, flowers and dirt paths; rich saturated colours and clear cinematic depth. "
         "Shot types: wide_establishing, tracking_side, medium_two_shot, closeup_reaction, over_shoulder, wide_finale, low_angle, object_closeup, reaction. "
         "Actions: walk (with from/to [x,y], x between -6 and 3, y between -1 and 1.5), idle, talk, point, pick_up (object one of golden_key, gift, ball, trophy), unlock (object treasure_chest), wave, look. "
         "Shots must be contiguous and cover 0 to duration_seconds. First dialogue line starts within 6 seconds (strong hook). "
@@ -63,6 +64,15 @@ def _messages(genre: str, duration_seconds: int, catalog: dict, avoid_titles: li
     user = (f"Genre: {genre}. Duration: {duration_seconds} seconds. Available 3D assets: {catalog_summary(catalog)}. "
             f"Avoid these titles: {avoid_titles}. {rl_guidance or ''} {correction}").strip()
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+def _require_new_characters(story: dict) -> None:
+    for character in story.get("characters", []):
+        cid = str(character.get("id") or "")
+        if cid != "dog" and (cid in HUMAN_IDS or not character.get("spec")):
+            raise StoryValidationError(
+                "Every human character must be brand-new with a detailed spec; "
+                "do not reuse existing cast names."
+            )
 
 def generate_story(*, genre: str, duration_seconds: int, catalog: dict, settings: dict,
                    avoid_titles: list[str] | None = None, rl_guidance: str | None = None) -> dict:
@@ -77,6 +87,7 @@ def generate_story(*, genre: str, duration_seconds: int, catalog: dict, settings
                           max_tokens=int(groq.get("max_tokens", 7000)), endpoint=endpoint)
         try:
             story = validate_story(_extract_json(text))
+            _require_new_characters(story)
             story["duration_seconds"] = duration_seconds
             return story
         except Exception as exc:
