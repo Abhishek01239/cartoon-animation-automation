@@ -9,3 +9,29 @@ output/*
 assets/ANIMATION_LIBRARY/OUTPUT/*
 *.blend1
 .DS_Store
+
+# 3D model assets are PRIVATE: they live in the private assets repo (checked out
+# at private_assets/ by the workflows) and must never be committed here.
+private_assets/
+*.blend
+*.glb
+*.gltf
+*.fbx
+*.obj
+*.dae
+*.3ds
+*.max
+*.ma
+*.mb
+*.stl
+*.ply
+*.usd
+*.usda
+*.usdc
+*.usdz
+*.ms3d
+*.wrl
+*.vrm
+*.rar
+*.7z
+assets/**/*.zip

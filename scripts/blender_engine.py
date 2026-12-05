@@ -400,6 +400,9 @@ def make_character(cid: str, spec: dict):
     model = series_cast.MODELS.get(cid)
     if model and (Path(__file__).resolve().parent.parent / model).exists():
         return load_model_character(cid, spec, model)
+    if model:   # models are private (private_assets/ checkout); without it the built-in look is used
+        print(f"[engine] WARNING: {cid}: model {model} not available (private assets not checked out); "
+              f"using the built-in look", flush=True)
     return build_character(cid, spec)
 
 

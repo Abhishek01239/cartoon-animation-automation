@@ -81,9 +81,15 @@ final class GitHub {
         return r.getString("full_name");
     }
 
+    /** True only when the repository is private (models are only ever uploaded to a private repo). */
+    boolean isPrivate() throws Exception {
+        return getJson("/repos/" + repo).optBoolean("private", false);
+    }
+
     /** Raw bytes of a file on the branch (cast.json, check sheet...). */
     byte[] rawFile(String path) throws IOException {
-        return call(API + "/repos/" + repo + "/contents/" + path + "?ref=" + enc(branch), "GET", null,
+        String ref = branch.isEmpty() ? "" : "?ref=" + enc(branch);
+        return call(API + "/repos/" + repo + "/contents/" + path + ref, "GET", null,
                 "application/vnd.github.raw");
     }
 
@@ -94,8 +100,9 @@ final class GitHub {
         } catch (HttpError e) {
             if (e.code != 404) throw e;
         }
-        JSONObject body = new JSONObject()
-                .put("tag_name", INBOX_TAG).put("target_commitish", branch)
+        JSONObject body = new JSONObject().put("tag_name", INBOX_TAG);
+        if (!branch.isEmpty()) body.put("target_commitish", branch);
+        body
                 .put("name", "Character inbox (uploads from the Cartoon Studio app)")
                 .put("body", "Temporary uploads. Each file is removed after it has been imported.")
                 .put("prerelease", true);

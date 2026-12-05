@@ -2,7 +2,7 @@
 """Fully automatic character import: any model file in, a render-ready cast member out.
 
     blender --background --factory-startup --python tools/auto_character.py -- \
-        --source path/to/model.(blend|glb|gltf|fbx|obj) --id ruby [--out assets/characters]
+        --source path/to/model.(blend|glb|gltf|fbx|obj) --id ruby [--out private_assets/Characters/ruby]
 
 No hand-written config is needed. The script works out everything itself:
 
@@ -952,10 +952,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", required=True)
     ap.add_argument("--id", required=True)
-    ap.add_argument("--out", default=str(ROOT / "assets" / "characters"))
+    ap.add_argument("--out", default="")       # default: private_assets/Characters/<id> (never the public repo)
     a = ap.parse_args(argv)
     cid = re.sub(r"[^a-z0-9_]", "_", a.id.lower()).strip("_")
-    src = Path(a.source).resolve(); out_dir = Path(a.out).resolve()
+    src = Path(a.source).resolve()
+    out_dir = Path(a.out).resolve() if a.out else ROOT / "private_assets" / "Characters" / cid
     tmp = Path(tempfile.mkdtemp(prefix="autochar_"))
     REPORT.update({"id": cid, "source": src.name})
     load_source(src)

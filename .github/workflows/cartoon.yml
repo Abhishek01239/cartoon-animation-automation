@@ -40,8 +40,25 @@ jobs:
     # GitHub-hosted jobs stop at 6 hours. The render budget below stops at
     # about 5h20m so progress can be saved and a fresh run started.
     timeout-minutes: 355
+    env:
+      HAS_ASSETS_TOKEN: ${{ secrets.ASSETS_TOKEN != '' }}
+      ASSETS_REPO: ${{ vars.ASSETS_REPO || format('{0}/cartoon-private-assets', github.repository_owner) }}
     steps:
       - uses: actions/checkout@v4
+
+      # 3D character models are private: they come from the private assets repo at render
+      # time and are never committed here. Without the secret the built-in cast looks are used.
+      - name: Private character models
+        if: env.HAS_ASSETS_TOKEN == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.ASSETS_REPO }}
+          token: ${{ secrets.ASSETS_TOKEN }}
+          path: private_assets
+
+      - name: Note missing private models
+        if: env.HAS_ASSETS_TOKEN != 'true'
+        run: echo "::warning::ASSETS_TOKEN secret not set; characters with private models use their built-in look"
 
       - name: Compute resume cache key
         id: cachekey

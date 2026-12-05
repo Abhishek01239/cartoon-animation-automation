@@ -1,7 +1,7 @@
 {
  "id": "leo",
- "source": "assets/characters/source/leo.glb",
- "output": "assets/characters/leo.blend",
+ "source": "private_assets/Characters/leo/source/leo.glb",
+ "output": "private_assets/Characters/leo/leo.blend",
  "_units": "All positions below are in the SOURCE model's coordinates (Z up, front = -Y).",
  "transform": {
   "center_x": 0.035,

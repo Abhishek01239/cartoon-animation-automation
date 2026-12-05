@@ -5,26 +5,30 @@ Used by the "Add character" workflow (started by the Cartoon Studio app or by ha
 
     python3 tools/character_inbox.py --file upload.zip --id ruby
     python3 tools/character_inbox.py --release-asset 123456 --id tom --name Tom --role "Leo's best friend"
-    python3 tools/character_inbox.py --scan           # every file in characters_inbox/
 
 Steps: download -> unpack -> pick the best model file -> tools/auto_character.py in Blender
 (rig, face, materials, checks, check sheet) -> add / update the character in config/cast.json.
+
+PRIVACY: model files never go into this (public) repository. Uploads arrive as release assets of
+the PRIVATE assets repo (ASSETS_REPO, read with ASSETS_TOKEN), and the finished model, check sheet
+and report are written to private_assets/Characters/<id>/ (a checkout of that private repo, which
+the workflow commits). This repo only gets the cast entry (name, role, voice) and registry line.
 
 An id that is already in the cast (leo, ruby, maya, grandpa_joe) gets the new model; a new id
 becomes a new recurring character, so the story writer starts using them in new episodes.
 """
 from __future__ import annotations
-import argparse, json, os, re, shutil, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
+import argparse, json, os, re, shutil, subprocess, sys, tarfile, tempfile, urllib.error, urllib.request, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-INBOX = ROOT / "characters_inbox"
-LIBRARY = ROOT / "assets" / "ANIMATION_LIBRARY" / "Characters"     # one folder per character
+PRIVATE = Path(os.environ.get("PRIVATE_ASSETS_DIR", ROOT / "private_assets"))
+LIBRARY = PRIVATE / "Characters"                                     # one folder per character (private)
 CAST = ROOT / "config" / "cast.json"
 REGISTRY = ROOT / "assets" / "metadata" / "registry.json"
 MODEL_EXT = [".blend", ".glb", ".gltf", ".fbx", ".obj", ".dae"]       # preferred first
 ARCHIVE_EXT = (".zip", ".rar", ".7z", ".tar", ".gz", ".tgz")
-REPO = os.environ.get("GITHUB_REPOSITORY", "abhishek01239/cartoon-animation-automation")
+ASSETS_REPO = os.environ.get("ASSETS_REPO", "abhishek01239/cartoon-private-assets")
 VOICES = ["boy", "girl", "girl2", "elder", "narrator", "villain", "monster", "ghost", "animal"]
 
 
@@ -40,51 +44,47 @@ def clean_id(s: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+def _token():
+    return os.environ.get("ASSETS_TOKEN") or os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def download_release_asset(asset_id: str, dest: Path) -> Path:
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    api = f"https://api.github.com/repos/{REPO}/releases/assets/{asset_id}"
-    req = urllib.request.Request(api, headers={"Accept": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})})
-    meta = json.load(urllib.request.urlopen(req))
+    """Fetch an uploaded file from the private repo's release inbox. GitHub answers with a redirect
+    to a pre-signed storage URL, which must be fetched WITHOUT the GitHub token."""
+    token = _token()
+    auth = {"Authorization": f"Bearer {token}"} if token else {}
+    api = f"https://api.github.com/repos/{ASSETS_REPO}/releases/assets/{asset_id}"
+    meta = json.load(urllib.request.urlopen(urllib.request.Request(api, headers={"Accept": "application/json", **auth})))
     out = dest / re.sub(r"[^\w.\-]+", "_", meta["name"])
-    req = urllib.request.Request(api, headers={"Accept": "application/octet-stream",
-                                               **({"Authorization": f"Bearer {token}"} if token else {})})
-    with urllib.request.urlopen(req) as r, open(out, "wb") as f:
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        r = opener.open(urllib.request.Request(api, headers={"Accept": "application/octet-stream", **auth}))
+    except urllib.error.HTTPError as e:
+        if e.code not in (301, 302, 303, 307, 308):
+            raise
+        r = urllib.request.urlopen(urllib.request.Request(e.headers["Location"], headers={"User-Agent": "character-inbox"}))
+    with r, open(out, "wb") as f:
         shutil.copyfileobj(r, f, 1 << 20)
     log(f"downloaded {meta['name']} ({out.stat().st_size / 1e6:.1f} MB)")
     return out
 
 
 def delete_release_asset(asset_id: str):
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    token = _token()
     if not token:
         return
-    req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/assets/{asset_id}", method="DELETE",
+    req = urllib.request.Request(f"https://api.github.com/repos/{ASSETS_REPO}/releases/assets/{asset_id}", method="DELETE",
                                  headers={"Authorization": f"Bearer {token}"})
     try:
         urllib.request.urlopen(req)
         log("removed the uploaded file from the release inbox")
     except Exception as e:                               # not fatal
         log(f"could not delete the uploaded asset: {e}")
-
-
-def download_url(url: str, dest: Path) -> Path:
-    # Google Drive / Dropbox share links -> direct download
-    m = re.search(r"drive\.google\.com/(?:file/d/|open\?id=)([\w-]+)", url)
-    if m:
-        url = f"https://drive.usercontent.google.com/download?id={m.group(1)}&export=download&confirm=t"
-    if "dropbox.com" in url:
-        url = re.sub(r"[?&]dl=0", "", url) + ("&" if "?" in url else "?") + "dl=1"
-    name = re.sub(r"[^\w.\-]+", "_", url.split("?")[0].rstrip("/").split("/")[-1]) or "download"
-    out = dest / name
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "character-inbox"})) as r, open(out, "wb") as f:
-        cd = r.headers.get("Content-Disposition", "")
-        shutil.copyfileobj(r, f, 1 << 20)
-    m = re.search(r'filename="?([^";]+)', cd)
-    if m:
-        named = dest / re.sub(r"[^\w.\-]+", "_", m.group(1))
-        out.rename(named); out = named
-    log(f"downloaded {out.name} ({out.stat().st_size / 1e6:.1f} MB)")
-    return out
 
 
 # ---------------------------------------------------------------------------
@@ -158,7 +158,7 @@ def update_cast(cid: str, report: dict, meta: dict) -> str:
     cast = json.loads(CAST.read_text(encoding="utf-8"))
     chars = cast["characters"]
     entry = next((c for c in chars if c["id"] == cid), None)
-    model = f"assets/ANIMATION_LIBRARY/Characters/{cid}/{cid}.blend"
+    model = f"private_assets/Characters/{cid}/{cid}.blend"
     rig_h = float(report["checks"]["rig_height"])
     if entry is None:
         used = [tuple(c["start"]) for c in chars] + [tuple(cast["pet"]["start"])]
@@ -214,7 +214,7 @@ def summary(cid, report, action):
     lines = [f"## Character `{cid}`: {action}", "",
              f"* pipeline: **{report.get('pipeline')}**, face: **{report.get('face')}**",
              f"* triangles: {report['checks'].get('triangles')}, file: {report['checks'].get('file_mb')} MB",
-             f"* check sheet: `assets/ANIMATION_LIBRARY/Characters/{cid}/{cid}_check.png`"]
+             f"* model, check sheet and report: private assets repo, `Characters/{cid}/`"]
     if report.get("warnings"):
         lines += ["", "### Warnings"] + [f"* {w}" for w in report["warnings"]]
     text = "\n".join(lines) + "\n"
@@ -240,37 +240,17 @@ def process(src: Path, cid: str, meta: dict, tmp: Path) -> dict:
 def main():
     ap = argparse.ArgumentParser()
     g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument("--file"); g.add_argument("--url"); g.add_argument("--release-asset")
-    g.add_argument("--scan", action="store_true")
-    ap.add_argument("--id")
+    g.add_argument("--file"); g.add_argument("--release-asset")
+    ap.add_argument("--id", required=True)
     for k in ("name", "role", "personality", "voice", "age", "height"):
         ap.add_argument(f"--{k}", default="")
     a = ap.parse_args()
     meta = {k: getattr(a, k) for k in ("name", "role", "personality", "voice", "age", "height") if getattr(a, k)}
     tmp = Path(tempfile.mkdtemp(prefix="inbox_"))
     try:
-        if a.scan:
-            items = [p for p in INBOX.glob("*") if p.is_file() and not p.name.startswith((".", "README"))
-                     and p.suffix.lower() != ".json"]
-            for p in items:
-                cid = clean_id(p.name.split(".")[0])
-                side = p.with_suffix(".json")
-                m = json.loads(side.read_text()) if side.exists() else {}
-                src = download_url(p.read_text().strip(), tmp) if p.suffix.lower() in (".url", ".txt") else p
-                process(src, cid, m, tmp / cid)
-                p.unlink()
-                if side.exists():
-                    side.unlink()
-            if not items:
-                log("inbox is empty")
-            return
-        if not a.id:
-            raise SystemExit("--id is required")
         cid = clean_id(a.id)
         if a.release_asset:
             src = download_release_asset(a.release_asset, tmp)
-        elif a.url:
-            src = download_url(a.url, tmp)
         else:
             src = Path(a.file)
         process(src, cid, meta, tmp)

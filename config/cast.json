@@ -14,11 +14,49 @@
       "role": "main character",
       "personality": "Curious, inventive and a little impulsive; loves gadgets and asking 'what if?'. Learns to slow down and think.",
       "voice": "boy",
-      "start": [-5.4, 0.0],
-      "look": {"height": 1.38, "skin": [0.96, 0.74, 0.60], "hair": [0.32, 0.18, 0.08], "hair_style": "messy",
-               "top": [0.96, 0.46, 0.12], "bottom": [0.18, 0.30, 0.62], "shoes": [0.95, 0.95, 0.95],
-               "eyes": [0.30, 0.20, 0.10], "accessories": ["hoodie"],
-               "model": "assets/characters/leo.blend", "rig_height": 2.104}
+      "start": [
+        -5.4,
+        0.0
+      ],
+      "look": {
+        "height": 1.38,
+        "skin": [
+          0.96,
+          0.74,
+          0.6
+        ],
+        "hair": [
+          0.32,
+          0.18,
+          0.08
+        ],
+        "hair_style": "messy",
+        "top": [
+          0.96,
+          0.46,
+          0.12
+        ],
+        "bottom": [
+          0.18,
+          0.3,
+          0.62
+        ],
+        "shoes": [
+          0.95,
+          0.95,
+          0.95
+        ],
+        "eyes": [
+          0.3,
+          0.2,
+          0.1
+        ],
+        "accessories": [
+          "hoodie"
+        ],
+        "model": "private_assets/Characters/leo/leo.blend",
+        "rig_height": 2.104
+      }
     },
     {
       "id": "ruby",
@@ -27,10 +65,47 @@
       "role": "Leo's older sister",
       "personality": "Clever, organised and caring; plans everything, sometimes bossy, always fair. Secretly loves Leo's wild ideas.",
       "voice": "girl",
-      "start": [-6.5, 0.35],
-      "look": {"height": 1.50, "skin": [0.96, 0.74, 0.60], "hair": [0.55, 0.22, 0.08], "hair_style": "ponytail",
-               "top": [0.10, 0.62, 0.62], "bottom": [0.22, 0.22, 0.35], "shoes": [0.80, 0.25, 0.30],
-               "eyes": [0.20, 0.45, 0.30], "accessories": ["freckles"]}
+      "start": [
+        -6.5,
+        0.35
+      ],
+      "look": {
+        "height": 1.5,
+        "skin": [
+          0.96,
+          0.74,
+          0.6
+        ],
+        "hair": [
+          0.55,
+          0.22,
+          0.08
+        ],
+        "hair_style": "ponytail",
+        "top": [
+          0.1,
+          0.62,
+          0.62
+        ],
+        "bottom": [
+          0.22,
+          0.22,
+          0.35
+        ],
+        "shoes": [
+          0.8,
+          0.25,
+          0.3
+        ],
+        "eyes": [
+          0.2,
+          0.45,
+          0.3
+        ],
+        "accessories": [
+          "freckles"
+        ]
+      }
     },
     {
       "id": "maya",
@@ -39,10 +114,47 @@
       "role": "best friend from next door",
       "personality": "Brave, sporty and funny; first to try anything, makes everyone laugh, fiercely loyal.",
       "voice": "girl2",
-      "start": [-4.3, -0.25],
-      "look": {"height": 1.44, "skin": [0.52, 0.33, 0.22], "hair": [0.06, 0.04, 0.03], "hair_style": "puffs",
-               "top": [0.98, 0.80, 0.18], "bottom": [0.35, 0.22, 0.55], "shoes": [0.20, 0.55, 0.90],
-               "eyes": [0.18, 0.10, 0.05], "accessories": ["headband"]}
+      "start": [
+        -4.3,
+        -0.25
+      ],
+      "look": {
+        "height": 1.44,
+        "skin": [
+          0.52,
+          0.33,
+          0.22
+        ],
+        "hair": [
+          0.06,
+          0.04,
+          0.03
+        ],
+        "hair_style": "puffs",
+        "top": [
+          0.98,
+          0.8,
+          0.18
+        ],
+        "bottom": [
+          0.35,
+          0.22,
+          0.55
+        ],
+        "shoes": [
+          0.2,
+          0.55,
+          0.9
+        ],
+        "eyes": [
+          0.18,
+          0.1,
+          0.05
+        ],
+        "accessories": [
+          "headband"
+        ]
+      }
     },
     {
       "id": "grandpa_joe",
@@ -51,10 +163,49 @@
       "role": "Leo and Ruby's grandfather",
       "personality": "Playful storyteller with a British accent; full of gentle jokes and old tricks; turns mistakes into lessons.",
       "voice": "elder",
-      "start": [-3.1, 0.5],
-      "look": {"height": 1.80, "skin": [0.94, 0.72, 0.60], "hair": [0.88, 0.88, 0.90], "hair_style": "bald_sides",
-               "top": [0.62, 0.42, 0.25], "bottom": [0.30, 0.32, 0.38], "shoes": [0.30, 0.18, 0.10],
-               "eyes": [0.25, 0.35, 0.50], "accessories": ["glasses", "mustache", "cardigan"]}
+      "start": [
+        -3.1,
+        0.5
+      ],
+      "look": {
+        "height": 1.8,
+        "skin": [
+          0.94,
+          0.72,
+          0.6
+        ],
+        "hair": [
+          0.88,
+          0.88,
+          0.9
+        ],
+        "hair_style": "bald_sides",
+        "top": [
+          0.62,
+          0.42,
+          0.25
+        ],
+        "bottom": [
+          0.3,
+          0.32,
+          0.38
+        ],
+        "shoes": [
+          0.3,
+          0.18,
+          0.1
+        ],
+        "eyes": [
+          0.25,
+          0.35,
+          0.5
+        ],
+        "accessories": [
+          "glasses",
+          "mustache",
+          "cardigan"
+        ]
+      }
     }
   ],
   "pet": {
@@ -62,6 +213,9 @@
     "name": "Biscuit",
     "role": "the family's golden dog",
     "personality": "Excitable, loyal, always sniffing out clues; never speaks.",
-    "start": [-6.6, -0.9]
+    "start": [
+      -6.6,
+      -0.9
+    ]
   }
 }

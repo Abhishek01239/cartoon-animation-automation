@@ -159,10 +159,18 @@ public class MainActivity extends Activity {
     private String token() { return prefs.getString("token", ""); }
     private String repo() { return prefs.getString("repo", DEFAULT_REPO); }
     private String branch() { return prefs.getString("branch", DEFAULT_BRANCH); }
+    /** The PRIVATE repo that receives uploads and holds the finished models (default branch). */
+    private String assetsRepo() {
+        String r = repo();
+        String owner = r.contains("/") ? r.substring(0, r.indexOf('/')) : r;
+        return prefs.getString("assets_repo", owner + "/cartoon-private-assets");
+    }
     private GitHub gh() { return new GitHub(token(), repo(), branch()); }
+    private GitHub assets() { return new GitHub(token(), assetsRepo(), ""); }
 
     private void refreshHeader() {
-        repoLine.setText(token().isEmpty() ? "Not connected — tap ⋮ › Settings" : repo() + "  ·  branch " + branch());
+        repoLine.setText(token().isEmpty() ? "Not connected — tap ⋮ › Settings"
+                : repo() + " (" + branch() + ")\n🔒 models go to " + assetsRepo());
     }
 
     @Override
@@ -187,7 +195,8 @@ public class MainActivity extends Activity {
         TextView help = new TextView(this);
         help.setText(Html.fromHtml("Connect the app to your GitHub repository with a <b>fine-grained token</b>:<br>"
                 + "<a href=\"https://github.com/settings/personal-access-tokens/new\">github.com › Settings › Developer settings › "
-                + "Fine-grained tokens</a><br>• Repository access: only <i>cartoon-animation-automation</i><br>"
+                + "Fine-grained tokens</a><br>• Repository access: <i>cartoon-animation-automation</i> and your "
+                + "<b>private</b> <i>cartoon-private-assets</i><br>"
                 + "• Permissions: <b>Contents</b> read &amp; write, <b>Actions</b> read &amp; write<br>"
                 + "The token stays on this phone.", Html.FROM_HTML_MODE_COMPACT));
         help.setMovementMethod(LinkMovementMethod.getInstance());
@@ -201,10 +210,14 @@ public class MainActivity extends Activity {
         EditText br = new EditText(this);
         br.setHint("branch");
         br.setText(branch());
+        EditText ar = new EditText(this);
+        ar.setHint("private assets repo (owner/name)");
+        ar.setText(assetsRepo());
         box.addView(help);
         box.addView(tok);
         box.addView(rp);
         box.addView(br);
+        box.addView(ar);
         new AlertDialog.Builder(this)
                 .setTitle(first ? "Welcome to Cartoon Studio" : "Settings")
                 .setView(box)
@@ -213,6 +226,8 @@ public class MainActivity extends Activity {
                             .putString("repo", rp.getText().toString().trim().isEmpty() ? DEFAULT_REPO : rp.getText().toString().trim())
                             .putString("branch", br.getText().toString().trim().isEmpty() ? DEFAULT_BRANCH : br.getText().toString().trim())
                             .apply();
+                    if (!ar.getText().toString().trim().isEmpty())
+                        prefs.edit().putString("assets_repo", ar.getText().toString().trim()).apply();
                     refreshHeader();
                     testConnection();
                 })
@@ -224,7 +239,14 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             try {
                 String full = gh().whoAmI();
-                toast("Connected to " + full);
+                GitHub a = assets();
+                String priv;
+                try {
+                    priv = a.isPrivate() ? "🔒 " + a.repo + " is private ✓" : "⚠ " + a.repo + " is PUBLIC — make it private";
+                } catch (GitHub.HttpError e) {
+                    priv = "⚠ private assets repo " + a.repo + " not found for this token";
+                }
+                toast("Connected to " + full + "\n" + priv);
                 loadCastNow();
             } catch (GitHub.HttpError e) {
                 toast(e.code == 401 ? "Token not accepted (check it was copied fully)"
@@ -302,21 +324,30 @@ public class MainActivity extends Activity {
 
     private void pipeline(String cid, String requestId, String nm, String rl, String ps, String vc, String ag, String ht) {
         GitHub g = gh();
+        GitHub a = assets();
         try {
-            setStage("Uploading " + fileName + "…", 0);
-            long rel = g.inboxRelease();
+            setStage("Checking the private assets repo…", 0);
+            try {
+                if (!a.isPrivate()) throw new Exception(a.repo + " is PUBLIC. Models are only uploaded to a private "
+                        + "repository: make it private on GitHub (Settings › Danger zone) and try again.");
+            } catch (GitHub.HttpError e) {
+                throw new Exception("Private assets repo " + a.repo + " not found. Create it (private, with a README) "
+                        + "and give the token access to it.");
+            }
+            setStage("Uploading " + fileName + " to " + a.repo + " (private)…", 0);
+            long rel = a.inboxRelease();
             String safe = fileName.replaceAll("[^A-Za-z0-9._-]+", "_");
             String asset = cid + "-" + requestId + "-" + safe;
             final long t0 = System.currentTimeMillis();
             long assetId;
             try (InputStream in = getContentResolver().openInputStream(fileUri)) {
-                assetId = g.uploadAsset(rel, asset, in, fileSize, (done, total) -> {
+                assetId = a.uploadAsset(rel, asset, in, fileSize, (done, total) -> {
                     double secs = Math.max(0.5, (System.currentTimeMillis() - t0) / 1000.0);
                     setStage(String.format(Locale.US, "Uploading… %s of %s (%.1f MB/s)", mb(done), mb(total),
                             done / 1048576.0 / secs), (int) (1000 * done / Math.max(1, total)) / 2);
                 });
             }
-            addLog("✓ uploaded " + mb(fileSize));
+            addLog("✓ uploaded " + mb(fileSize) + " (private)");
             setStage("Starting the automatic import…", 520);
             JSONObject inputs = new JSONObject()
                     .put("character_id", cid).put("asset_id", String.valueOf(assetId))
@@ -378,7 +409,7 @@ public class MainActivity extends Activity {
             }
             setStage("✓ " + (nm.isEmpty() ? cid : nm) + " is in the animation library!", 1000);
             ui.post(() -> stage.setTextColor(getColor(R.color.ok)));
-            showResult(g, cid);
+            showResult(a, cid);
             loadCastNow();
         } catch (Exception e) {
             setStage("✗ " + e.getMessage(), 1000);
@@ -393,7 +424,7 @@ public class MainActivity extends Activity {
     }
 
     private void showResult(GitHub g, String cid) {
-        String dir = "assets/ANIMATION_LIBRARY/Characters/" + cid + "/";
+        String dir = "Characters/" + cid + "/";
         try {
             JSONObject st = new JSONObject(new String(g.rawFile(dir + "status.json"), StandardCharsets.UTF_8));
             JSONObject rep = st.getJSONObject("report");

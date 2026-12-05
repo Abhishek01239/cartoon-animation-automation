@@ -1,4 +1,4 @@
-import json, os, sys, unittest
+import json, os, subprocess, sys, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from scene_planner import validate_story, build_render_plan, StoryValidationError
@@ -64,6 +64,18 @@ class Test3DPipeline(unittest.TestCase):
         out = validate_story(story)
         self.assertEqual(out["characters"][0]["name"], "Leo")
         self.assertNotIn("spec", out["characters"][0])
+
+    def test_no_model_assets_in_public_repo(self):
+        """3D models are private: never tracked here, and the cast only points into private_assets/."""
+        import cast
+        model_ext = (".blend", ".blend1", ".glb", ".gltf", ".fbx", ".obj", ".dae", ".3ds", ".max", ".ma", ".mb",
+                     ".stl", ".ply", ".usd", ".usda", ".usdc", ".usdz", ".ms3d", ".wrl", ".vrm", ".rar", ".7z")
+        tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.splitlines()
+        leaked = [f for f in tracked if f.lower().endswith(model_ext)
+                  or (f.lower().endswith(".zip") and f.startswith("assets/"))]
+        self.assertEqual(leaked, [], "model files must stay in the private assets repo")
+        for cid, path in cast.MODELS.items():
+            self.assertTrue(path.startswith("private_assets/"), f"{cid}: {path} is not in private_assets/")
 
     def test_cast_is_consistent(self):
         import cast
