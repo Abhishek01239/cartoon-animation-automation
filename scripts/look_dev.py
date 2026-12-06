@@ -26,8 +26,8 @@ SKY_HORIZON = (0.56, 0.73, 0.93)
 HAZE = (0.74, 0.83, 0.93)
 # Colour grade (compositor). Override per run with CARTOON_SATURATION / CARTOON_VIBRANCE / CARTOON_CONTRAST.
 import os as _os
-SATURATION = float(_os.environ.get("CARTOON_SATURATION", "1.08"))     # everything
-VIBRANCE = float(_os.environ.get("CARTOON_VIBRANCE", "0.30"))         # extra, for dull colours only
+SATURATION = float(_os.environ.get("CARTOON_SATURATION", "1.15"))     # everything
+VIBRANCE = float(_os.environ.get("CARTOON_VIBRANCE", "0.40"))         # extra, for dull colours only
 CONTRAST = float(_os.environ.get("CARTOON_CONTRAST", "6"))
 HAZE_AMOUNT = 0.32
 
