@@ -15,6 +15,10 @@ on:
         description: "Use the sample story instead of Groq"
         required: false
         default: "false"
+      start_fresh:
+        description: "Start a new story from the beginning (deletes old unfinished saves)"
+        required: false
+        default: "true"
       restart_count:
         description: "Automatic restart number (set by the workflow itself)"
         required: false
@@ -75,6 +79,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           KEY="${{ inputs.cache_key }}"
+          if [ -z "$KEY" ] && [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.start_fresh }}" != "false" ]; then
+            # Started by hand: a brand-new story from the beginning. Old saves are deleted so
+            # nothing old is ever resumed. (Restarts of this video pass cache_key and keep going.)
+            for ID in $(gh api "repos/${{ github.repository }}/actions/caches?key=cartoon-&per_page=100" \
+                          --jq '.actions_caches[].id' 2>/dev/null || true); do
+              gh api -X DELETE "repos/${{ github.repository }}/actions/caches/$ID" >/dev/null && echo "deleted old save $ID"
+            done
+            KEY="cartoon-$(date -u +%Y%m%d%H%M%S)"
+            echo "Starting a new story from the beginning."
+          fi
           if [ -z "$KEY" ]; then
             # Scheduled/manual start: resume an unfinished video if one is still cached.
             # Finished videos delete their caches, so any cartoon-* cache left is unfinished.
