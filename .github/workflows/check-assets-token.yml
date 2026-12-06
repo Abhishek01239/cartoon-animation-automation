@@ -17,7 +17,18 @@ jobs:
     env:
       ASSETS_REPO: ${{ vars.ASSETS_REPO || format('{0}/cartoon-private-assets', github.repository_owner) }}
     steps:
-      - name: What the token can see
+      - uses: actions/checkout@v4
+
+      - name: Unlock the locked models with ASSETS_KEY
+        env:
+          ASSETS_KEY: ${{ secrets.ASSETS_KEY }}
+        run: |
+          if [ -z "$ASSETS_KEY" ]; then echo "::error::ASSETS_KEY secret is not set"; exit 1; fi
+          tools/unpack_private_assets.sh /tmp/unlocked
+          echo "OK: ASSETS_KEY unlocks all the models; the daily run can use them"
+
+      - name: What the token can see (optional once ASSETS_KEY works)
+        continue-on-error: true
         env:
           T: ${{ secrets.ASSETS_TOKEN }}
         run: |
