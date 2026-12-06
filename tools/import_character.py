@@ -447,10 +447,19 @@ def lower_tpose_arms(body, cfg):
     b0, b1 = tp["blend"]
     ang = math.radians(tp.get("down_deg", 72))
     elbow_d, arm_len = tp["elbow_dist"], tp["arm_length"]
+    prof = tp.get("profile")
+    if prof:            # the original thin-arm band, for the shoulder zone inside the armpit
+        band0 = tuple(tp.get("band0") or (tp["arm_z_min"], tp["arm_z_max"]))
     out = []
     for v in body.data.vertices:
         x, y, z = v.co
         if not (tp["arm_z_min"] <= z <= tp["arm_z_max"]) or abs(x) < b0:
+            out.append(None); continue
+        if prof and abs(x) > prof[0][0]:
+            lo, hi = _band_at(prof, abs(x))
+            if not (lo <= z <= hi):
+                out.append(None); continue
+        elif prof and not (band0[0] <= z <= band0[1]):     # shoulder zone: the thin-arm band only
             out.append(None); continue
         side = "L" if x > 0 else "R"          # source +X becomes rig +Y = character's left
         sg = 1 if x > 0 else -1
@@ -462,6 +471,17 @@ def lower_tpose_arms(body, cfg):
         v.co = (sg * (sx + nx), y, sz + nz)
         out.append((a, side, (lx - elbow_d) / arm_len))
     return out
+
+
+def _band_at(prof, x):
+    """Arm cross-section (z low, z high) at distance x from the centre (linear between samples)."""
+    if x <= prof[0][0]:
+        return prof[0][1], prof[0][2]
+    for a, b in zip(prof, prof[1:]):
+        if x <= b[0]:
+            t = (x - a[0]) / max(b[0] - a[0], 1e-9)
+            return a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])
+    return prof[-1][1], prof[-1][2]
 
 
 def _arm_surfaces(body, ad):

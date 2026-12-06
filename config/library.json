@@ -24,5 +24,19 @@
       "profiled_from": "check sheet (looked at by hand)"
     }
   },
-  "backgrounds": {}
+  "backgrounds": {
+    "house_street": {
+      "id": "house_street",
+      "name": "house street",
+      "file": "private_assets/Backgrounds/house_street/house_street.blend",
+      "interior": false,
+      "size_m": [
+        80.0,
+        80.0,
+        8.6
+      ],
+      "description": "a sunny neighbourhood street with three cartoon houses side by side (a white house with a balcony, a blue stone house with an orange roof and a peach house), front porches and steps, a lawn and a paved path in front",
+      "profiled_from": "check sheet (looked at by hand)"
+    }
+  }
 }

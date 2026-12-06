@@ -29,7 +29,7 @@ REGISTRY = ROOT / "assets" / "metadata" / "registry.json"
 MODEL_EXT = [".blend", ".glb", ".gltf", ".fbx", ".obj", ".dae"]       # preferred first
 ARCHIVE_EXT = (".zip", ".rar", ".7z", ".tar", ".gz", ".tgz")
 ASSETS_REPO = os.environ.get("ASSETS_REPO", "abhishek01239/cartoon-private-assets")
-VOICES = ["boy", "girl", "girl2", "elder", "narrator", "villain", "monster", "ghost", "animal"]
+VOICES = ["boy", "boy2", "little_boy", "girl", "girl2", "elder", "narrator", "villain", "monster", "ghost", "animal"]
 # Look settings for the first character of an empty cast (the model supplies the real look).
 DEFAULT_LOOK = {"height": 1.4, "skin": [0.96, 0.74, 0.6], "hair": [0.32, 0.18, 0.08], "hair_style": "messy",
                 "top": [0.96, 0.46, 0.12], "bottom": [0.18, 0.3, 0.62], "shoes": [0.95, 0.95, 0.95],

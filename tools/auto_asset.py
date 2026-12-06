@@ -452,6 +452,43 @@ def floor_material(meshes):
     return m
 
 
+def _covered(center):
+    """Something overhead (a ceiling or roof) above the chosen floor spot."""
+    bpy.context.view_layer.update()
+    loc, nrm = _ray(Vector((center.x, center.y, center.z + 0.3)), Vector((0, 0, 1)), 40.0)
+    return loc is not None
+
+
+def place_backdrop(meshes):
+    """Stand the model behind the stage: real size, front (-y) edge just behind the walking
+    lane, centred on the stage, bottom on the ground."""
+    lo, hi = bounds(meshes)
+    back = STAGE_CENTER.y + STAGE_HALF[1] + 0.8
+    t = Vector((STAGE_CENTER.x - (lo.x + hi.x) / 2, back - lo.y, -lo.z))
+    transform_all(meshes, Matrix.Translation(t))
+    REPORT["checks"]["open_floor_m"] = [round(2 * STAGE_HALF[0], 1), round(2 * STAGE_HALF[1], 1)]
+
+
+def _flat_mat(name, rgb, rough=0.9):
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (*rgb, 1); b.inputs["Roughness"].default_value = rough
+    return m
+
+
+def backdrop_ground(cid):
+    """A lawn under everything and a paved path along the walking lane."""
+    bpy.ops.mesh.primitive_plane_add(size=80, location=(STAGE_CENTER.x, STAGE_CENTER.y + 10, -0.012))
+    lawn = bpy.context.active_object; lawn.name = lawn.data.name = f"lib_bg_{cid}_groundfill"
+    lawn.data.materials.append(_flat_mat(f"{cid}_lawn", (0.20, 0.42, 0.13)))
+    bpy.ops.mesh.primitive_plane_add(size=1, location=(STAGE_CENTER.x, STAGE_CENTER.y + 0.1, -0.004))
+    path = bpy.context.active_object; path.name = path.data.name = f"lib_bg_{cid}_path"
+    path.scale = (60, 2.6, 1)
+    bpy.ops.object.transform_apply(scale=True)
+    path.data.materials.append(_flat_mat(f"{cid}_path", (0.55, 0.52, 0.48), 0.8))
+    return [lawn, path]
+
+
 def build_background(cid, meshes, out_dir, tmp):
     ac.MAX_TRIS = 300_000
     ac.REPORT = REPORT
@@ -459,14 +496,24 @@ def build_background(cid, meshes, out_dir, tmp):
     ac.limit_triangles(meshes)
     unit_fix(meshes, "background")
     center, ang, scale = find_stage(meshes)
-    place_background(meshes, center, ang, scale)
-    meshes = dollhouse_cut(meshes)
-    mat = floor_material(meshes)
-    bpy.ops.mesh.primitive_plane_add(size=80, location=(STAGE_CENTER.x, STAGE_CENTER.y + 10, -0.012))
-    ground = bpy.context.active_object; ground.name = ground.data.name = f"lib_bg_{cid}_groundfill"
-    if mat is not None:
-        ground.data.materials.append(mat)
-    meshes.append(ground)
+    if scale > 1.25 and not _covered(center):
+        # outdoors with too little open floor to stand on: buildings, dioramas, a row of
+        # houses. Cutting them open would wreck them, so they stand behind the stage instead,
+        # fronts to the camera, with a lawn and a pavement in front for the characters
+        meshes = [m for m in meshes if m.name in bpy.data.objects]
+        place_backdrop(meshes)
+        REPORT["checks"]["layout"] = "backdrop"
+        REPORT["warnings"] = [w for w in REPORT["warnings"] if "open floor" not in w]
+        meshes += backdrop_ground(cid)
+    else:
+        place_background(meshes, center, ang, scale)
+        meshes = dollhouse_cut(meshes)
+        mat = floor_material(meshes)
+        bpy.ops.mesh.primitive_plane_add(size=80, location=(STAGE_CENTER.x, STAGE_CENTER.y + 10, -0.012))
+        ground = bpy.context.active_object; ground.name = ground.data.name = f"lib_bg_{cid}_groundfill"
+        if mat is not None:
+            ground.data.materials.append(mat)
+        meshes.append(ground)
     lo, hi = bounds(meshes)
     REPORT["checks"].update({"size_m": [round(hi[i] - lo[i], 1) for i in range(3)],
                              "triangles": sum(ac.tris_of(o) for o in meshes), "objects": len(meshes)})

@@ -30,7 +30,7 @@ VISION_MODELS = ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-
 VISION_HINTS = ("vision", "llama-4", "scout", "maverick", "-vl", "vl-", "llava", "pixtral", "gemma-3")
 NOT_CHAT = ("whisper", "tts", "guard", "playai", "orpheus", "distil", "embed", "safeguard", "compound")
 _MODELS: list[str] | None = None
-VOICES = ["boy", "girl", "girl2", "elder", "narrator", "villain", "monster", "ghost", "animal"]
+VOICES = ["boy", "boy2", "little_boy", "girl", "girl2", "elder", "narrator", "villain", "monster", "ghost", "animal"]
 PLACEHOLDER_ROLE = "a friend of the family"      # what the build writes when no role was typed
 
 

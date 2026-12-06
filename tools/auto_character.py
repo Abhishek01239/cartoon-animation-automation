@@ -157,8 +157,19 @@ def fix_orientation(meshes, face_hint=None):
         warn("model was lying down (Y-up file); stood it up")
     pts = all_points(meshes, max(1, sum(len(o.data.vertices) for o in meshes) // 40000))
     zmin = min(p[2] for p in pts); zmax = max(p[2] for p in pts); h = zmax - zmin
+    painted = None
+    if face_hint is None:                                  # painted eyes say where the front is
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import painted_face
+            painted = painted_face.facing_from_face(meshes, zmax, h)
+        except Exception as e:
+            warn(f"could not look for a painted face to find the front ({e})")
     if face_hint is not None:
         fx, fy = face_hint
+    elif painted is not None:
+        fx, fy = painted
+        REPORT["checks"]["front_from"] = "painted eyes"
     else:                                                  # feet stick out to the front
         feet = [p for p in pts if p[2] < zmin + 0.06 * h]
         cx = sum(p[0] for p in pts) / len(pts); cy = sum(p[1] for p in pts) / len(pts)
@@ -218,6 +229,18 @@ def map_rig(arm_obj, meshes):
             continue
         head = mw @ b.head_local; tail = mw @ b.tail_local
         bones[b.name] = {"cat": bone_category(b.name), "head": head, "tail": tail}
+    # Advanced Skeleton / Maya style names: Hip_L is the thigh, and with a Scapula or Clavicle
+    # bone present, Shoulder_L is the upper arm (not the collar bone)
+    all_names = [norm(b.name) for b in arm_obj.data.bones]
+    has_collar = any(k in n for n in all_names for k in ("scapula", "clavicle", "collar"))
+    sided = re.compile(r"(^|[_.:\s-])(l|r|left|right)([_.:\s-]|\d|$)", re.I)
+    for name, b in bones.items():
+        t = norm(name)
+        short = name.split(":")[-1]
+        if "hip" in t and sided.search(short) and not any(k in t for k in ("spine", "root")):
+            b["cat"] = "thigh"
+        elif has_collar and "shoulder" in t and not any(k in t for k in ("scapula", "clavicle", "collar")):
+            b["cat"] = "upper_arm"
     # unnamed / odd bones: inherit the category of the nearest named parent
     for b in arm_obj.data.bones:
         if b.name in bones and bones[b.name]["cat"] is None:
@@ -267,7 +290,9 @@ def rig_joints(bones, h, zmin):
             far = max((b for b in bones.values() if b["cat"] == "forearm" and side_of(b["head"].x, eps) == s),
                       key=lambda b: (b["head"] - j[f"shoulder.{s}"]).length)
             j[f"hand.{s}"] = j[f"elbow.{s}"].lerp(far["head"], 0.8)
-    necks = [b for b in bones.values() if b["cat"] == "head" and abs(b["head"].x) < eps]
+    sh_z = max(j["shoulder.L"].z, j["shoulder.R"].z)      # helper bones at the origin are not the neck
+    necks = [b for b in bones.values() if b["cat"] == "head" and abs(b["head"].x) < eps
+             and b["head"].z > sh_z - 0.08 * h]
     if not necks:
         return None
     j["neck"] = min(necks, key=lambda b: b["head"].z)["head"]
@@ -393,7 +418,8 @@ def find_hanging_arms(pts, zmin, zmax, h, crotch):
     for side, sg in (("L", 1), ("R", -1)):
         hits = {}
         for k in range(int(0.08 * h / dz), int(0.85 * h / dz)):
-            blobs = [b for b in _blobs(slices[k], 0.012 * h) if b[2] * sg > 0]
+            # a torso blob across the middle line belongs to both sides
+            blobs = [b for b in _blobs(slices[k], 0.012 * h) if b[2] * sg > 0 or b[0] == 0.0]
             if len(blobs) < 2:
                 continue
             arm = max(blobs, key=lambda b: abs(b[2]))
@@ -495,9 +521,20 @@ def measure_body(meshes, h):
         sx = max(0.02 * h, armpit - 0.35 * thick)
         sz = 0.5 * (a_lo + a_hi)
         length = span - sx
-        tp = {"shoulder_x": sx, "shoulder_z": sz, "arm_y": cy, "blend": [armpit - 0.3 * thick, armpit + 0.6 * thick],
+        tp = {"shoulder_x": sx, "shoulder_z": sz, "arm_y": cy, "blend": [armpit - max(0.3 * thick, 0.02 * h), armpit + max(0.6 * thick, 0.05 * h)],
               "arm_z_min": a_lo - 0.6 * thick, "arm_z_max": a_hi + 0.6 * thick, "down_deg": 72,
               "elbow_dist": 0.42 * length, "wrist_dist": 0.82 * length, "arm_length": length}
+        # baggy sleeves hang well below the thin forearm. Outside the armpit only the arms (and
+        # their sleeves) reach out that far, so there everything from above the hips to a little
+        # over the shoulder is arm and comes down with it
+        lo = max(sz - 0.22 * h, crotch + 0.08 * h, zmin + 0.3 * h)
+        hi = a_hi + max(0.6 * thick, 0.03 * h)
+        prof = [[armpit + 0.15 * thick, min(lo, a_lo - 0.6 * thick), hi], [span + 1.0, min(lo, a_lo - 0.6 * thick), hi]]
+        if prof:
+            tp["profile"] = prof
+            tp["band0"] = [tp["arm_z_min"], tp["arm_z_max"]]
+            tp["arm_z_min"] = min(tp["arm_z_min"], min(q[1] for q in prof))
+            tp["arm_z_max"] = max(tp["arm_z_max"], max(q[2] for q in prof))
     # neck: the narrowest slice between the shoulders and the top of the head
     lo_z = (tp["arm_z_max"] if tp else hip_z + 0.55 * (zmax - hip_z))
     best = None
@@ -1107,6 +1144,11 @@ def build_unrigged(cid, meshes, h, out_dir, tmp, src_path):
     REPORT["checks"]["measured"] = {"tpose": bool(tp), "arms_down": bool(hanging),
                                     "crotch_z": round(joints["hips"][2] - zmin, 3),
                                     "neck_z": round(joints["neck"][2] - zmin, 3)}
+    if tp:
+        REPORT["checks"]["measured"]["arms"] = {k: (round(v, 3) if isinstance(v, float) else v) for k, v in tp.items()
+                                                if k not in ("profile",)}
+        if tp.get("profile"):
+            REPORT["checks"]["measured"]["arms"]["profile"] = [[round(c, 3) for c in q] for q in tp["profile"][::5]]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     fr = ic.Frame(cfg["transform"])
     body, arm, cfg = ic.build_parts_character(cid, cfg, fr)
@@ -1218,17 +1260,28 @@ def painted_face_or_none(cid, arm, meshes):
     mouth to the material (tools/painted_face.py)."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import painted_face
-    live = [o for o in meshes if o.name in bpy.data.objects]
-    body = bpy.data.objects.get(f"{cid}_body") or max(live, key=lambda o: len(o.data.vertices))
+    live = [o for o in meshes if o.name in bpy.data.objects and o.type == "MESH"]
     head_z = (arm.matrix_world @ arm.data.bones["head"].head_local).z
-    top = max(v.co.z for v in body.data.vertices)
+    top = max((o.matrix_world @ v.co).z for o in live for v in o.data.vertices)
     try:
-        info = painted_face.find_painted_face(body, head_z, top)
+        info = painted_face.find_painted_face(live, head_z, top)
     except Exception as e:                       # never lose the build over the face
         warn(f"painted face: could not read the texture ({e})")
         return None
     if not info:
         return None
+    # the face is painted on whichever part is in front at the eyes
+    from mathutils.bvhtree import BVHTree
+    e0 = info["eyes"][0]; best = None
+    for o in live:
+        if o.parent_type == "BONE":
+            continue
+        dg = bpy.context.evaluated_depsgraph_get()
+        t = BVHTree.FromObject(o, dg, deform=False)
+        hit = t.ray_cast(Vector((info["front_x"] + 1, e0["y"], e0["z"])), Vector((-1, 0, 0)))
+        if hit[0] is not None and (best is None or hit[0].x > best[0]):
+            best = (hit[0].x, o)
+    body = best[1] if best else (bpy.data.objects.get(f"{cid}_body") or max(live, key=lambda o: len(o.data.vertices)))
     mats = painted_face.add_painted_face(body, info)
     if not mats:
         return None

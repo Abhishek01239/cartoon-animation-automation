@@ -59,6 +59,212 @@
         "rig_height": 3.772
       },
       "looks": "a little girl with big brown eyes, long wavy brown hair, a yellow knitted beanie with a pink flower, a green T-shirt, orange cargo shorts, a bead necklace and pink sneakers"
+    },
+    {
+      "id": "nick",
+      "name": "Nick",
+      "age": 9,
+      "role": "Rosie's big brother",
+      "personality": "Never goes anywhere without his backpack, which is always packed with something useful (string, a torch, snacks, plasters). A careful planner who loves maps and making lists, and looks out for his little sister, but he worries too much; learns that not everything needs a plan and that it's fine to just have fun.",
+      "voice": "boy",
+      "start": [
+        -5.2,
+        -0.8
+      ],
+      "look": {
+        "height": 1.35,
+        "skin": [
+          0.93,
+          0.72,
+          0.58
+        ],
+        "hair": [
+          0.18,
+          0.12,
+          0.08
+        ],
+        "hair_style": "short",
+        "top": [
+          0.15,
+          0.62,
+          0.9
+        ],
+        "bottom": [
+          0.18,
+          0.32,
+          0.62
+        ],
+        "shoes": [
+          0.15,
+          0.18,
+          0.25
+        ],
+        "eyes": [
+          0.25,
+          0.35,
+          0.45
+        ],
+        "accessories": [
+          "backpack"
+        ],
+        "model": "private_assets/Characters/nick/nick.blend",
+        "rig_height": 1.96
+      },
+      "looks": "a boy with short dark-brown hair, big friendly eyes, a bright blue T-shirt, blue jeans, dark sneakers and a pink backpack"
+    },
+    {
+      "id": "max",
+      "name": "Max",
+      "age": 10,
+      "role": "Nick's best friend from next door",
+      "personality": "Easy-going joker in his favourite lilac jacket; loves riddles, silly dances and big ideas, and makes everyone laugh. Loyal and brave, but a bit of a show-off who sometimes promises more than he can do; learns to admit when he needs help.",
+      "voice": "boy2",
+      "start": [
+        -7.4,
+        0.5
+      ],
+      "look": {
+        "height": 1.42,
+        "skin": [
+          0.95,
+          0.7,
+          0.62
+        ],
+        "hair": [
+          0.35,
+          0.22,
+          0.12
+        ],
+        "hair_style": "messy",
+        "top": [
+          0.68,
+          0.66,
+          0.95
+        ],
+        "bottom": [
+          0.2,
+          0.33,
+          0.6
+        ],
+        "shoes": [
+          0.25,
+          0.3,
+          0.75
+        ],
+        "eyes": [
+          0.35,
+          0.2,
+          0.08
+        ],
+        "accessories": [
+          "jacket"
+        ],
+        "model": "private_assets/Characters/max/max.blend",
+        "rig_height": 4.918
+      },
+      "looks": "a boy with shaggy brown hair, brown eyes, an open lilac jacket over a black T-shirt, blue jeans and blue sneakers"
+    },
+    {
+      "id": "meera",
+      "name": "Meera",
+      "age": 10,
+      "role": "Nick and Max's classmate, the class monitor",
+      "personality": "Confident, clever and determined; loves science experiments and always has the answer, ponytail swinging as she marches to fix a problem. Fair and kind, but can be bossy and hates losing; learns to listen to other people's ideas.",
+      "voice": "girl2",
+      "start": [
+        -2.6,
+        -0.4
+      ],
+      "look": {
+        "height": 1.38,
+        "skin": [
+          0.9,
+          0.65,
+          0.48
+        ],
+        "hair": [
+          0.05,
+          0.04,
+          0.04
+        ],
+        "hair_style": "ponytail",
+        "top": [
+          0.96,
+          0.96,
+          0.96
+        ],
+        "bottom": [
+          0.75,
+          0.1,
+          0.1
+        ],
+        "shoes": [
+          0.75,
+          0.12,
+          0.12
+        ],
+        "eyes": [
+          0.28,
+          0.16,
+          0.08
+        ],
+        "accessories": [
+          "tie"
+        ],
+        "model": "private_assets/Characters/meera/meera.blend",
+        "rig_height": 2.509
+      },
+      "looks": "a girl with a long black ponytail tied with a red scrunchie, big brown eyes, a white school shirt with a red tie, a red pleated skirt, white socks and red-and-black sneakers"
+    },
+    {
+      "id": "arjun",
+      "name": "Arjun",
+      "age": 5,
+      "role": "Meera's little brother",
+      "personality": "The youngest of the gang: giggly, bursting with energy and always barefoot. Copies everything the big kids do, asks to join every game and loves mangoes, bubbles and animals. Gets into funny muddles, but his simple ideas often save the day.",
+      "voice": "little_boy",
+      "start": [
+        -8.2,
+        -0.3
+      ],
+      "look": {
+        "height": 1.05,
+        "skin": [
+          0.95,
+          0.66,
+          0.45
+        ],
+        "hair": [
+          0.22,
+          0.22,
+          0.24
+        ],
+        "hair_style": "messy",
+        "top": [
+          0.98,
+          0.8,
+          0.2
+        ],
+        "bottom": [
+          0.98,
+          0.55,
+          0.12
+        ],
+        "shoes": [
+          0.95,
+          0.66,
+          0.45
+        ],
+        "eyes": [
+          0.35,
+          0.2,
+          0.08
+        ],
+        "accessories": [],
+        "model": "private_assets/Characters/arjun/arjun.blend",
+        "rig_height": 4.082
+      },
+      "looks": "a little boy with a big head, spiky dark-grey hair, big brown eyes, a yellow shirt with white flowers, orange shorts and bare feet"
     }
   ]
 }

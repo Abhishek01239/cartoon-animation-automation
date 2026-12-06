@@ -30,7 +30,7 @@ on:
         required: false
         default: ""
       voice:
-        description: "Voice: boy, girl, girl2, elder, narrator, villain, monster, ghost, animal"
+        description: "Voice: boy, boy2, little_boy, girl, girl2, elder, narrator, villain, monster, ghost, animal"
         required: false
         default: ""
       age:

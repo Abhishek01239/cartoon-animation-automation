@@ -264,6 +264,42 @@
       "source": "uploaded model sweet_figurine.glb (auto-imported: measured rig, painted face)",
       "file": "private_assets/Characters/rosie/rosie.blend",
       "licence": "supplied by the channel owner"
+    },
+    {
+      "id": "char_nick",
+      "kind": "character",
+      "character_id": "nick",
+      "status": "READY_FOR_BLENDER",
+      "source": "uploaded model nick.glb (auto-imported: rigged rig, painted face)",
+      "file": "private_assets/Characters/nick/nick.blend",
+      "licence": "supplied by the channel owner"
+    },
+    {
+      "id": "char_meera",
+      "kind": "character",
+      "character_id": "meera",
+      "status": "READY_FOR_BLENDER",
+      "source": "uploaded model uniform_kid.glb (auto-imported: measured rig, painted face)",
+      "file": "private_assets/Characters/meera/meera.blend",
+      "licence": "supplied by the channel owner"
+    },
+    {
+      "id": "char_arjun",
+      "kind": "character",
+      "character_id": "arjun",
+      "status": "READY_FOR_BLENDER",
+      "source": "uploaded model chibi_indian_child.glb (auto-imported: measured rig, painted face)",
+      "file": "private_assets/Characters/arjun/arjun.blend",
+      "licence": "supplied by the channel owner"
+    },
+    {
+      "id": "char_max",
+      "kind": "character",
+      "character_id": "max",
+      "status": "READY_FOR_BLENDER",
+      "source": "uploaded model cartoon_kid.glb (auto-imported: measured rig, painted face)",
+      "file": "private_assets/Characters/max/max.blend",
+      "licence": "supplied by the channel owner"
     }
   ]
 }

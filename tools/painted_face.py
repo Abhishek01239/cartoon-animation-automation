@@ -16,7 +16,7 @@ colour texture: nothing to move. This module
 The body is in the rig frame: facing +X, Z up, object transform = identity.
 """
 from __future__ import annotations
-import math
+import math, os
 
 import numpy as np
 try:
@@ -45,43 +45,74 @@ def _base_image(mat):
     return None
 
 
-def sample_front(body, z0, z1):
-    """Colour (sRGB 0..1) and depth of the front of the body between heights z0..z1, seen from +X.
+def _flat_color(m):
+    if m and m.use_nodes:
+        for n in m.node_tree.nodes:
+            if n.type == "BSDF_PRINCIPLED":
+                return [cc ** (1 / 2.2) for cc in n.inputs["Base Color"].default_value[:3]]
+    return [0.8, 0.8, 0.8]
+
+
+def _see_through(m):
+    if m is None:
+        return False
+    if getattr(m, "blend_method", "OPAQUE") in ("BLEND", "HASHED"):
+        return True
+    n = m.name.lower()
+    return any(k in n for k in ("cornea", "tearline", "tear_line", "occlusion", "glass", "lens"))
+
+
+def sample_front(objs, z0, z1, rot=None):
+    """Colour (sRGB 0..1) and depth of the front of the mesh(es) between heights z0..z1, seen
+    from +X (after `rot`, a 3x3 matrix applied to world positions, if given).
     Returns (rgb[GRID,GRID,3] with NaN where nothing is hit, x[GRID,GRID], ys, zs)."""
-    me = body.data
-    me.calc_loop_triangles()
-    verts = [v.co.copy() for v in me.vertices]
-    tris = [tuple(t.vertices) for t in me.loop_triangles]
+    objs = objs if isinstance(objs, (list, tuple)) else [objs]
+    verts, tris, info = [], [], []          # info per triangle: (mesh, loop_triangle)
+    for o in objs:
+        me = o.data
+        me.calc_loop_triangles()
+        mw = o.matrix_world
+        base = len(verts)
+        for v in me.vertices:
+            w = mw @ v.co
+            verts.append(rot @ w if rot is not None else w)
+        imgs = {}
+        for i, m in enumerate(me.materials):
+            r = _base_image(m)
+            if r and r[0].size[0] > 0:
+                img = r[0]
+                imgs[i] = np.array(img.pixels[:], dtype=np.float32).reshape(img.size[1], img.size[0], 4)
+        uv = me.uv_layers.active.data if me.uv_layers.active else None
+        clear = {i for i, m in enumerate(me.materials) if _see_through(m)}
+        for t in me.loop_triangles:
+            tris.append(tuple(base + k for k in t.vertices))
+            info.append((me, t, imgs, uv, base, t.material_index in clear))
     bvh = BVHTree.FromPolygons(verts, tris)
-    uv = me.uv_layers.active.data if me.uv_layers.active else None
-    co = np.array([v.co for v in me.vertices])
+    co = np.array(verts)
     band = co[(co[:, 2] >= z0) & (co[:, 2] <= z1)]
+    if len(band) == 0:
+        return np.full((GRID, GRID, 3), np.nan), np.full((GRID, GRID), np.nan), np.linspace(0, 1, GRID), np.linspace(z0, z1, GRID)
     y0, y1 = band[:, 1].min(), band[:, 1].max()
     xmax = band[:, 0].max() + 1.0
-    imgs = {}
-    for i, m in enumerate(me.materials):
-        r = _base_image(m)
-        if r:
-            img = r[0]
-            px = np.array(img.pixels[:], dtype=np.float32).reshape(img.size[1], img.size[0], 4)
-            imgs[i] = px
     ys = np.linspace(y0, y1, GRID); zs = np.linspace(z0, z1, GRID)
     rgb = np.full((GRID, GRID, 3), np.nan); depth = np.full((GRID, GRID), np.nan)
-    lt = me.loop_triangles
     for iz, z in enumerate(zs):
         for iy, y in enumerate(ys):
-            hit, nrm, idx, dist = bvh.ray_cast(Vector((xmax, y, z)), Vector((-1, 0, 0)))
+            o_ = Vector((xmax, y, z))
+            for _ in range(6):                  # look through corneas, tear lines and other glassy layers
+                hit, nrm, idx, dist = bvh.ray_cast(o_, Vector((-1, 0, 0)))
+                if hit is None or not info[idx][5]:
+                    break
+                o_ = hit - Vector((1e-4, 0, 0))
             if hit is None:
                 continue
             depth[iz, iy] = hit.x
-            t = lt[idx]
+            me, t, imgs, uv, base, _clear = info[idx]
             px = imgs.get(t.material_index)
             if px is None or uv is None:
-                m = me.materials[t.material_index] if me.materials else None
-                c = m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value[:3] if m and m.use_nodes and "Principled BSDF" in m.node_tree.nodes else (0.8, 0.8, 0.8)
-                rgb[iz, iy] = [cc ** (1 / 2.2) for cc in c]
+                rgb[iz, iy] = _flat_color(me.materials[t.material_index] if me.materials else None)
                 continue
-            a, b, c = (verts[k] for k in t.vertices)
+            a, b, c = (verts[base + k] for k in t.vertices)
             # barycentric weights of the hit point
             v0, v1, v2 = b - a, c - a, hit - a
             d00, d01, d11 = v0.dot(v0), v0.dot(v1), v1.dot(v1)
@@ -94,6 +125,26 @@ def sample_front(body, z0, z1):
             ix = int((u.x % 1.0) * (w_ - 1)); iy_ = int((u.y % 1.0) * (h - 1))
             rgb[iz, iy] = px[iy_, ix, :3]
     return rgb, depth, ys, zs
+
+
+def facing_from_face(objs, zmax, h):
+    """Which way a model looks, from its painted eyes: the horizontal unit direction (x, y) whose
+    view of the top of the model shows a face, or None. Used to turn a model to face the camera."""
+    from mathutils import Matrix
+    found = []
+    for k in range(4):
+        ang = k * math.pi / 2                       # direction (cos, sin) mapped onto +X
+        rot = Matrix.Rotation(-ang, 3, "Z")
+        info = None
+        for band in (0.42, 0.24):                   # chibi heads are big, others small
+            info = detect(*sample_front(objs, zmax - band * h, zmax, rot))
+            if info:
+                break
+        if info:
+            found.append((min(info["eyes"][0]["ry"], info["eyes"][1]["ry"]) / info["eye_sep"], ang))
+    if len(found) != 1:          # none, or the same "face" from several sides: don't trust it
+        return None
+    return (math.cos(found[0][1]), math.sin(found[0][1]))
 
 
 def _components(mask):
@@ -115,9 +166,12 @@ def _components(mask):
     return comps, lab
 
 
-def find_painted_face(body, head_z, top_z):
+def find_painted_face(objs, head_z, top_z):
     """Locate painted eyes and mouth on the front of the head (between head_z and top_z)."""
-    return detect(*sample_front(body, head_z, top_z))
+    grid = sample_front(objs, head_z, top_z)
+    if os.environ.get("PAINTED_FACE_DUMP"):          # debugging: keep what was seen
+        np.savez(os.environ["PAINTED_FACE_DUMP"], rgb=grid[0], depth=grid[1], ys=grid[2], zs=grid[3])
+    return detect(*grid)
 
 
 def detect(rgb, depth, ys, zs):
@@ -159,9 +213,14 @@ def detect(rgb, depth, ys, zs):
         # enclosed: a ring around it is face (near) everywhere
         z0, z1 = max(0, pts[:, 0].min() - 3), min(GRID - 1, pts[:, 0].max() + 3)
         y0, y1 = max(0, pts[:, 1].min() - 3), min(GRID - 1, pts[:, 1].max() + 3)
-        if z0 == 0 or y0 == 0 or z1 == GRID - 1 or y1 == GRID - 1 or near[z0:z1 + 1, y0:y1 + 1].mean() < 0.95:
+        if z0 == 0 or y0 == 0 or z1 == GRID - 1 or y1 == GRID - 1 or near[z0:z1 + 1, y0:y1 + 1].mean() < 0.85:
             continue
-        blobs.append((n, ys[int(round(yc))], zs[int(round(zc))], pts))
+        # eyes are roundish dark irises with eye white beside them; lash lines are long and thin
+        sat_ = np.where(hit, np.nan_to_num(rgb).max(2) - np.nan_to_num(rgb).min(2), 1.0)
+        ring = np.zeros_like(near); ring[z0:z1 + 1, max(0, y0 - w // 2):min(GRID, y1 + w // 2) + 1] = True
+        whites = (near & ring & (lum > 1.05 * skin_l) & (sat_ < 0.2)).sum() / max(1, n)
+        aspect = abs(math.log(max(w * dy, 1e-6) / max(h * dz, 1e-6)))
+        blobs.append((n, ys[int(round(yc))], zs[int(round(zc))], pts, aspect, min(1.0, whites)))
     best = None
     for i in range(len(blobs)):
         for j in range(i + 1, len(blobs)):
@@ -172,20 +231,23 @@ def detect(rgb, depth, ys, zs):
             sep = abs(a[1] - b[1]) / head_w
             if sep < 0.15 or sep > 0.75 or sym > 0.6:
                 continue
-            score = sym - 0.002 * (a[0] + b[0])
+            score = (sym - 0.002 * (a[0] + b[0]) + 0.25 * (a[4] + b[4]) - 0.4 * (a[5] + b[5]))
             if best is None or score < best[0]:
                 best = (score, a, b)
     if best is None:
         return None
     eyes = []
-    for _, ey, ez, pts in best[1:]:
+    for _, ey, ez, pts, *_rest in best[1:]:
         # grow out to the eye whites, but only within a box a little larger than the dark blob
         # (growing by "not skin" leaks into brows and hair)
         sat = np.where(hit, np.nan_to_num(rgb).max(2) - np.nan_to_num(rgb).min(2), 1.0)
         white = near & (lum > skin_l) & (sat < 0.18)
-        hz_, hy_ = np.ptp(pts[:, 0]) * 0.3 + 2, np.ptp(pts[:, 1]) * 0.3 + 2
+        # a thin dark blob is a lash line: the eye (whites) is under it, about 0.6 x as tall as wide
+        bh, bw = np.ptp(pts[:, 0]) + 1, np.ptp(pts[:, 1]) + 1
+        hy_ = bw * 0.7 + 2                           # the eye white is wider than the iris
+        down = max(bh * 0.3 + 2, 0.65 * bw - bh)
         zz, yy = np.mgrid[0:GRID, 0:GRID]
-        box = ((zz >= pts[:, 0].min() - hz_) & (zz <= pts[:, 0].max() + hz_) &
+        box = ((zz >= pts[:, 0].min() - down) & (zz <= pts[:, 0].max() + down) &
                (yy >= pts[:, 1].min() - hy_) & (yy <= pts[:, 1].max() + hy_))
         region = np.vstack([np.argwhere(white & box), pts])
         z_lo, z_hi = zs[region[:, 0].min()], zs[region[:, 0].max()]
@@ -246,7 +308,20 @@ def add_painted_face(body, info):
     Controls are Value nodes named like the shader face's (blink, mouth_open, mouth_wide...)."""
     names = []
     _store_rest(body)
-    for mat in body.data.materials:
+    # only the materials painted on the face (a model can have dozens: shoes, jacket, teeth...)
+    sep0 = info["eye_sep"]; e_ = info["eyes"]; m_ = info["mouth"]
+    y0, y1 = min(e["y"] - 1.4 * e["ry"] for e in e_), max(e["y"] + 1.4 * e["ry"] for e in e_)
+    z0 = min(m_["z"] - 0.35 * sep0, min(e["z"] - 1.4 * e["rz"] for e in e_))
+    z1 = max(e["z"] + 1.4 * e["rz"] for e in e_)
+    x0 = info["front_x"] - 0.6 * sep0
+    used = set()
+    for poly in body.data.polygons:
+        c = poly.center
+        if y0 < c.y < y1 and z0 < c.z < z1 and c.x > x0 and poly.normal.x > 0.2:
+            used.add(poly.material_index)
+    for mi, mat in enumerate(body.data.materials):
+        if mi not in used:
+            continue
         r = _base_image(mat)
         if not r:
             continue
