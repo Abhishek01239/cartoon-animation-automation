@@ -87,7 +87,8 @@ def _image_data_url(png: Path) -> str | None:
 
 
 def _prompt(facts: dict, cast: dict) -> str:
-    taken = [c["name"] for c in cast["characters"] if c["id"] != facts["id"]] + [cast["pet"]["name"]]
+    pet = cast.get("pet")
+    taken = [c["name"] for c in cast["characters"] if c["id"] != facts["id"]] + ([pet["name"]] if pet else [])
     series = cast["series"]
     family = "\n".join(f"- {c['name']} ({c['role']}, age {c['age']})" for c in cast["characters"]
                        if c["id"] != facts["id"] and not needs_profile(c))
@@ -97,7 +98,8 @@ def _prompt(facts: dict, cast: dict) -> str:
         "sides. Decide who this character is from how it LOOKS and its body structure: apparent age (child, "
         "teen, adult, elderly), body build, clothes, hair, colours, accessories, and the facts below.\n"
         f"Model facts: {json.dumps(facts)}\n"
-        f"Existing cast:\n{family}\n- {cast['pet']['name']} ({cast['pet']['role']})\n"
+        f"Existing cast:\n{family or '- (nobody yet: this is the first character)'}\n"
+        + (f"- {pet['name']} ({pet['role']})\n" if pet else "") +
         "Give the character an ORIGINAL first name (short, easy for kids in the US/UK/Canada/Australia; never a "
         f"famous cartoon or film character's name; not one of: {', '.join(taken)}), a role that connects them to "
         "the existing cast (a friend, neighbour, classmate, relative, teacher, shopkeeper...), and a kid-friendly "
@@ -168,7 +170,12 @@ def _groq(messages: list, model: str) -> dict:
 
 def asset_prompt(kind: str, entry: dict, report: dict) -> str:
     facts = {"id": entry["id"], "uploaded_file_name": report.get("source"), **{
-        k: v for k, v in report.get("checks", {}).items() if k in ("dimensions_m", "interior", "size_m")}}
+        k: v for k, v in report.get("checks", {}).items() if k in ("interior", "size_m")}}
+    dims = report.get("checks", {}).get("dimensions_m")
+    if dims:
+        facts["measured_size_m"] = {"width": dims[0], "length": dims[1], "height": dims[2]}
+    if report.get("checks", {}).get("vehicle"):
+        facts["structure"] = f"a vehicle with {len(report['checks'].get('wheels', []))} separate wheels"
     if kind == "props":
         return ("You catalogue 3D props for a family cartoon. The image shows one prop from three sides "
                 f"(its model units may be wrong, so judge size from what it is). Facts: {json.dumps(facts)}\n"
@@ -192,8 +199,9 @@ def ask_asset(prompt: str, sheet: Path | None) -> dict:
                 return out
             except Exception as exc:
                 log(f"vision model failed: {exc}")
-    out = _groq([{"role": "user", "content": prompt + "\n(No image: decide from the file name.)"}], text_model())
-    out["_from"] = "file name only"
+    out = _groq([{"role": "user", "content": prompt + "\n(No image is available: decide from the facts and file "
+                   "name only. Never mention colours or details you cannot know.)"}], text_model())
+    out["_from"] = "file name and measurements"
     return out
 
 
@@ -203,6 +211,9 @@ def clean_asset(kind: str, ans: dict, entry: dict) -> dict:
            "profiled_from": ans.get("_from", "")}
     if kind == "props":
         h = float(ans.get("height_m") or 0) or 0.5
+        built = float(entry.get("built_height") or 0)
+        if not str(ans.get("_from", "")).startswith("check sheet") and 0.05 <= built <= 12:
+            h = built                         # nobody looked at it: trust the model's own measured size
         out["height_m"] = round(max(0.03, min(12.0, h)), 2)
         out["pickable"] = bool(ans.get("pickable")) and out["height_m"] <= 0.6
     else:
@@ -259,7 +270,8 @@ def ask(facts: dict, sheet: Path | None, cast: dict) -> dict:
 
 def clean(ans: dict, cid: str, cast: dict) -> dict:
     """Keep only safe, valid values."""
-    taken = {c["name"].lower() for c in cast["characters"] if c["id"] != cid} | {cast["pet"]["name"].lower()}
+    taken = {c["name"].lower() for c in cast["characters"] if c["id"] != cid} | (
+        {cast["pet"]["name"].lower()} if cast.get("pet") else set())
     name = re.sub(r"[^A-Za-z' -]", "", str(ans.get("name") or "")).strip().title()[:20]
     if not name or name.lower() in taken:
         name = cid.replace("_", " ").title()

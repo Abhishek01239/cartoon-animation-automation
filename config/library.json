@@ -2,7 +2,7 @@
   "props": {
     "pony_car": {
       "id": "pony_car",
-      "name": "pony car",
+      "name": "little orange car",
       "file": "private_assets/Props/pony_car/pony_car.blend",
       "built_height": 1.336,
       "built_size": [
@@ -17,7 +17,11 @@
         "rl",
         "rr"
       ],
-      "wheel_radius": 0.206
+      "wheel_radius": 0.206,
+      "description": "a cute round little orange cartoon car with a cream roof and big headlights",
+      "height_m": 1.34,
+      "pickable": false,
+      "profiled_from": "check sheet (looked at by hand)"
     }
   },
   "backgrounds": {}
