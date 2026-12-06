@@ -218,6 +218,9 @@ def clean_asset(kind: str, ans: dict, entry: dict) -> dict:
         out["pickable"] = bool(ans.get("pickable")) and out["height_m"] <= 0.6
     else:
         out["outdoor"] = bool(ans.get("outdoor")) if "outdoor" in ans else not entry.get("interior", False)
+        # the story writer reads this to know which places are rooms (stories move between them)
+        desc = re.sub(r"^(INDOORS|OUTDOORS):\s*", "", out["description"])
+        out["description"] = ("OUTDOORS: " if out["outdoor"] else "INDOORS: ") + desc
     return out
 
 

@@ -747,5 +747,12 @@ class TestSceneChanges(unittest.TestCase):
         lib = library.load()
         for bid, e in lib["backgrounds"].items():
             self.assertIn(e["description"].split(":")[0], ("INDOORS", "OUTDOORS"), bid)
-            self.assertEqual(e["description"].startswith("INDOORS"), bool(e.get("interior")), bid)
+            self.assertEqual(e["description"].startswith("OUTDOORS"), bool(e.get("outdoor", not e.get("interior"))), bid)
             self.assertFalse(Path(e["file"]).is_absolute())
+
+    def test_new_backgrounds_are_named_indoors_or_outdoors(self):
+        import character_profile as cpf
+        room = cpf.clean_asset("backgrounds", {"name": "Kids Room", "description": "a cosy room"}, {"id": "r", "interior": True})
+        self.assertEqual(room["description"], "INDOORS: a cosy room")
+        yard = cpf.clean_asset("backgrounds", {"name": "yard", "description": "INDOORS: a yard", "outdoor": True}, {"id": "y"})
+        self.assertEqual(yard["description"], "OUTDOORS: a yard")
