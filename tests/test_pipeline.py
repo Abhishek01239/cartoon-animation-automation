@@ -830,3 +830,32 @@ class TestStoryRepair(unittest.TestCase):
             sp.validate_story(fixed, allowed=pool, assets=assets)
             ends = [sh["end"] for sc in fixed["scenes"] for sh in sc["shots"]]
             self.assertAlmostEqual(ends[-1], 60.0)
+
+
+class TestBlender5Actions(unittest.TestCase):
+    """GitHub's runner has Blender 5, where Action.fcurves is gone (layers/strips/channelbags)."""
+    def test_fcurves_found_in_both_layouts(self):
+        import types, importlib
+        mu = types.ModuleType("mathutils"); mu.Matrix = object
+        stubs = {"bpy": types.ModuleType("bpy"), "bmesh": types.ModuleType("bmesh"), "mathutils": mu}
+        saved = {k: sys.modules.get(k) for k in stubs}
+        sys.modules.update({k: v for k, v in stubs.items() if k not in sys.modules})
+        try:
+            look_dev = importlib.import_module("look_dev")
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+        fc = object()
+        b4 = types.SimpleNamespace(fcurves=[fc])
+        bag = types.SimpleNamespace(fcurves=[fc])
+        b5 = types.SimpleNamespace(layers=[types.SimpleNamespace(strips=[types.SimpleNamespace(channelbags=[bag])])])
+        self.assertEqual(list(look_dev._action_fcurves(b4)), [fc])
+        self.assertEqual(list(look_dev._action_fcurves(b5)), [fc])
+        self.assertEqual(list(look_dev._action_fcurves(None)), [])
+
+    def test_no_direct_action_fcurves(self):
+        for f in ("blender_engine.py", "look_dev.py", "character_animation.py"):
+            src = (ROOT / "scripts" / f).read_text()
+            import re
+            self.assertIsNone(re.search(r"\.action\.fcurves", src), f)

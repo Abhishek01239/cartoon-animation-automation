@@ -175,9 +175,23 @@ def key_place_lighting(scene, segments, frame_of, fade_s):
     # lights and sky switch exactly on the cut (constant keys); exposure eases in and out
     for idb in [world.node_tree if world else None, sun.data if sun else None, window.data if window else None]:
         ad = getattr(idb, "animation_data", None) if idb is not None else None
-        for fc in (ad.action.fcurves if ad and ad.action else []):
+        for fc in _action_fcurves(ad.action if ad else None):
             for kp in fc.keyframe_points:
                 kp.interpolation = "CONSTANT"
+
+
+def _action_fcurves(action):
+    """F-curves of an action in Blender 4 (action.fcurves) and Blender 5 (layers/strips/channelbags)."""
+    if action is None:
+        return
+    fcurves = getattr(action, "fcurves", None)
+    if fcurves is not None and not callable(fcurves):
+        yield from fcurves
+        return
+    for layer in getattr(action, "layers", []) or []:
+        for strip in getattr(layer, "strips", []) or []:
+            for bag in getattr(strip, "channelbags", []) or []:
+                yield from bag.fcurves
 
 
 def build_compositor(scene):
