@@ -8,7 +8,7 @@ from typing import Any
 import cast as series_cast
 import library
 from asset_manager import PROJECT_ROOT, catalog_summary
-from scene_planner import StoryValidationError, validate_story
+from scene_planner import StoryValidationError, repair_story, validate_story
 
 DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_MODEL = "openai/gpt-oss-120b"
@@ -141,18 +141,19 @@ def generate_story(*, genre: str, duration_seconds: int, catalog: dict, settings
     endpoint = groq.get("endpoint") or DEFAULT_ENDPOINT
     correction = ""
     last_error: Exception | None = None
-    for _ in range(2):
+    for _ in range(3):
         text = _call_groq(_messages(genre, duration_seconds, catalog, avoid_titles or [], rl_guidance, correction, pool, assets),
                           model=model, temperature=float(groq.get("temperature", 0.85)),
                           max_tokens=int(groq.get("max_tokens", 7000)), endpoint=endpoint)
         try:
-            story = validate_story(_extract_json(text), allowed=pool, assets=assets)
+            story = repair_story(_extract_json(text), genre=genre, duration_seconds=duration_seconds, allowed=pool, assets=assets)
+            story = validate_story(story, allowed=pool, assets=assets)
             story["duration_seconds"] = duration_seconds
             return story
         except Exception as exc:
             last_error = exc
             correction = f"Your previous JSON was invalid: {exc}. Fix it and return only valid JSON matching the schema."
-    raise StoryValidationError(f"Groq story failed validation twice: {last_error}")
+    raise StoryValidationError(f"Groq story failed validation 3 times: {last_error}")
 
 def load_story_file(path: Path | str) -> dict:
     return validate_story(json.loads(Path(path).read_text(encoding="utf-8")))

@@ -53,6 +53,133 @@ def closest_environment(name: str, envs: list[str], notes: dict | None = None) -
     want_indoor = any(w in name.lower() for w in INDOOR_WORDS)
     return next((e for e in envs if is_indoor(e) == want_indoor), envs[0])
 
+ACTION_ALIASES = {
+    "walk": ("walk", "run", "go", "move", "step", "approach", "follow", "enter", "exit", "leave", "arrive", "come", "hurry", "chase", "sneak", "march", "stroll"),
+    "talk": ("talk", "say", "speak", "shout", "ask", "reply", "answer", "whisper", "call", "explain", "tell", "yell", "sing", "giggle", "laugh"),
+    "point": ("point", "show", "gesture", "indicate", "present"),
+    "pick_up": ("pick", "grab", "take", "lift", "hold", "find", "collect", "catch", "get"),
+    "unlock": ("unlock", "open"),
+    "wave": ("wave", "greet", "cheer", "celebrate", "jump", "dance", "clap", "hug", "happy", "excited", "high_five", "hi"),
+    "look": ("look", "see", "watch", "search", "observe", "peek", "notice", "stare", "examine", "inspect", "read", "think", "wonder", "curious", "surprised", "gasp"),
+}
+SHOT_ALIASES = {"wide": "wide_establishing", "establish": "wide_establishing", "track": "tracking_side",
+                "follow": "tracking_side", "two": "medium_two_shot", "medium": "medium_two_shot",
+                "close": "closeup_reaction", "shoulder": "over_shoulder", "final": "wide_finale",
+                "ending": "wide_finale", "low": "low_angle", "object": "object_closeup", "insert": "object_closeup",
+                "reaction": "reaction"}
+
+def _num(x: Any, default: float) -> float:
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return default
+
+def _map_action(name: str) -> str:
+    n = str(name or "").lower().strip().replace("-", "_").replace(" ", "_")
+    if n in ACTION_TYPES:
+        return n
+    for act, words in ACTION_ALIASES.items():
+        if any(n.startswith(w) or w in n.split("_") for w in words):
+            return act
+    return "idle"
+
+def _map_shot(name: str) -> str:
+    n = str(name or "").lower()
+    if n in SHOT_TYPES:
+        return n
+    return next((v for k, v in SHOT_ALIASES.items() if k in n), "medium_two_shot")
+
+def repair_story(story: Any, *, genre: str | None = None, duration_seconds: float | None = None,
+                 allowed: set[str] | list[str] | None = None, assets: dict | None = None) -> dict[str, Any]:
+    """Fix the small mistakes a story writer makes (unknown action or shot names, characters not in
+    the cast, overlapping shots, stray speakers...) so a good story is never thrown away for them.
+    validate_story still checks the result."""
+    _require(isinstance(story, dict), "story must be a JSON object")
+    pool = set(allowed) if allowed is not None else set(CHARACTER_IDS)
+    objects = list((assets or {}).get("objects") or library.BUILT_IN_OBJECTS)
+    if story.get("genre") not in GENRES:
+        story["genre"] = genre if genre in GENRES else "adventure"
+    duration = float(duration_seconds or _num(story.get("duration_seconds"), 60.0))
+    story["duration_seconds"] = duration
+    story["title"] = str(story.get("title") or "A New Adventure").strip()
+    scenes = [sc for sc in (story.get("scenes") or []) if isinstance(sc, dict)]
+    _require(bool(scenes), "story needs scenes")
+    story["scenes"] = scenes
+    # characters: only cast members, no repeats; anyone who acts or speaks is cast
+    chars, seen = [], set()
+    def add(cid):
+        if cid in pool and cid not in seen:
+            seen.add(cid); chars.append({"id": cid})
+    for c in story.get("characters") or []:
+        add(c.get("id") if isinstance(c, dict) else c)
+    for sc in scenes:
+        for line in sc.get("dialogue") or []:
+            if isinstance(line, dict):
+                add(line.get("speaker"))
+        for sh in sc.get("shots") or []:
+            for a in (sh.get("actions") or []) if isinstance(sh, dict) else []:
+                if isinstance(a, dict):
+                    add(a.get("character"))
+    for cid in sorted(pool):                       # never an empty cast
+        if len([c for c in chars if c["id"] in series_cast.HUMAN_IDS]) >= 2:
+            break
+        if cid in series_cast.HUMAN_IDS:
+            add(cid)
+    story["characters"] = chars
+    ids = {c["id"] for c in chars}
+    humans = ids & series_cast.HUMAN_IDS
+    pet = series_cast.PET["id"] if series_cast.PET else "dog"
+    # shots: known types, in order, contiguous from 0 to the end of the story
+    all_shots = []
+    for sc in scenes:
+        sc["shots"] = [sh for sh in (sc.get("shots") or []) if isinstance(sh, dict)]
+        if not sc["shots"]:
+            sc["shots"] = [{"id": f"{sc.get('id', 'scene')}_s1", "type": "medium_two_shot", "actions": []}]
+        all_shots.extend(sc["shots"])
+    n = len(all_shots)
+    lengths = []
+    for sh in all_shots:                  # keep each shot's own length, scaled to fill the story
+        ln = _num(sh.get("end"), 0.0) - _num(sh.get("start"), 0.0)
+        lengths.append(ln if ln > 0.3 else duration / n)
+    scale = duration / sum(lengths)
+    t = 0.0
+    for i, sh in enumerate(all_shots):
+        sh["type"] = _map_shot(sh.get("type"))
+        end = duration if i == n - 1 else round(t + lengths[i] * scale, 2)
+        sh["start"], sh["end"] = round(t, 2), end
+        t = end
+        acts = []
+        for a in sh.get("actions") or []:
+            if not isinstance(a, dict) or a.get("character") not in ids:
+                continue
+            a["action"] = _map_action(a.get("action"))
+            if a["character"] == pet and a["action"] not in ("walk", "idle", "look"):
+                a["action"] = "idle"
+            if a["action"] == "pick_up" and a.get("object", objects[0] if objects else None) not in objects:
+                a["object"] = objects[0] if objects else None
+                if not objects:
+                    a["action"] = "point"
+            if a["action"] == "unlock" and "treasure_chest" not in objects and a.get("object") != "treasure_chest":
+                a["action"] = "point"
+            if a["action"] == "walk" and not (isinstance(a.get("to"), (list, tuple)) and len(a["to"]) >= 2):
+                a["action"] = "idle"
+            acts.append(a)
+        sh["actions"] = acts
+    # dialogue: human cast speakers, real text, inside the story
+    for sc in scenes:
+        lines = []
+        for line in sc.get("dialogue") or []:
+            if not isinstance(line, dict) or not str(line.get("text", "")).strip():
+                continue
+            if line.get("speaker") not in humans:
+                if not humans:
+                    continue
+                line["speaker"] = sorted(humans)[0]
+            line["start"] = round(min(max(_num(line.get("start"), 0.0), 0.0), duration - 1.0), 2)
+            lines.append(line)
+        sc["dialogue"] = lines
+    return story
+
 def validate_story(story: dict[str, Any], allowed: set[str] | list[str] | None = None,
                    assets: dict | None = None) -> dict[str, Any]:
     """Check a story; `allowed` limits the characters (e.g. to those with 3D models) and `assets`

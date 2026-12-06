@@ -801,3 +801,32 @@ class TestStoryPlaces(unittest.TestCase):
         system = groq_story._messages("adventure", 60, {}, [], None, "", None, a)[0]["content"]
         for word in ("beach", "playground", "forest/garden"):
             self.assertNotIn(word, system)
+
+
+class TestStoryRepair(unittest.TestCase):
+    def test_writer_mistakes_are_repaired(self):
+        import copy, random, library, cast, scene_planner as sp
+        assets = library.story_assets()
+        pool = sorted(cast.HUMAN_IDS)
+        base = json.loads((ROOT / "tests" / "fixtures" / "sample_story.json").read_text())
+        rng = random.Random(3)
+        for k in range(60):
+            st = copy.deepcopy(base)
+            st["genre"] = rng.choice(["adventure", "silly", None])
+            st["characters"] = [{"id": "nobody"}] + [{"id": c} for c in rng.sample(pool, 2)] + [{"id": pool[0]}]
+            for sc in st["scenes"]:
+                sc["environment"] = rng.choice(["beach", "forest", "kitchen", "spaceship"])
+                for sh in sc["shots"]:
+                    sh["type"] = rng.choice(["wide", "closeup", "drone_shot", sh["type"]])
+                    sh["start"] = float(sh["start"]) + rng.uniform(-2, 2)
+                    for a in sh.get("actions", []):
+                        a["action"] = rng.choice(["happy", "run", "laugh", "grab", "jump", "teleport", a["action"]])
+                        if rng.random() < 0.2:
+                            a["character"] = "ghost"
+                for line in sc.get("dialogue", []):
+                    if rng.random() < 0.2:
+                        line["speaker"] = "narrator"
+            fixed = sp.repair_story(st, genre="adventure", duration_seconds=60, allowed=pool, assets=assets)
+            sp.validate_story(fixed, allowed=pool, assets=assets)
+            ends = [sh["end"] for sc in fixed["scenes"] for sh in sc["shots"]]
+            self.assertAlmostEqual(ends[-1], 60.0)

@@ -123,7 +123,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq blender ffmpeg xvfb unar libegl1 libgl1 libglx-mesa0 libgl1-mesa-dri python3-numpy python3-requests
-          python3 -m pip install --quiet -r requirements.txt || python3 -m pip install --quiet --break-system-packages -r requirements.txt || echo "::warning::pip install failed; voices will fall back"
+          # one package at a time, so one that cannot install never blocks the others (e.g. the voices)
+          grep -vE '^\s*(#|$)' requirements.txt | while read -r PKG; do
+            python3 -m pip install --quiet "$PKG" || python3 -m pip install --quiet --break-system-packages "$PKG" \
+              || echo "::warning::could not install $PKG"
+          done
 
       # Models put in the private repo's Inbox are built (characters, props, backgrounds), named
       # from their look and saved before the story is written, so this episode can use them.
