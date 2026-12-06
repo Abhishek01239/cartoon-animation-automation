@@ -781,3 +781,23 @@ class TestLockedModels(unittest.TestCase):
                              capture_output=True, text=True, check=True).stdout.split()
         bad = [f for f in out if f.lower().endswith((".blend", ".glb", ".gltf", ".fbx", ".blend1"))]
         self.assertEqual(bad, [])
+
+
+class TestStoryPlaces(unittest.TestCase):
+    def test_unknown_place_maps_to_a_set(self):
+        import library, scene_planner as sp
+        a = library.story_assets()
+        envs, notes = a["environments"], a["environment_notes"]
+        for name in ("sunny_park", "forest", "beach", "kitchen", "office", "school_playground", ""):
+            self.assertIn(sp.closest_environment(name, envs, notes), envs)
+        if "house_street" in envs:
+            self.assertEqual(sp.closest_environment("beach", envs, notes), "house_street")
+
+    def test_prompt_names_only_own_places(self):
+        import library, groq_story
+        a = library.story_assets()
+        if not a.get("own_backgrounds"):
+            self.skipTest("no own backgrounds")
+        system = groq_story._messages("adventure", 60, {}, [], None, "", None, a)[0]["content"]
+        for word in ("beach", "playground", "forest/garden"):
+            self.assertNotIn(word, system)

@@ -1,5 +1,5 @@
 requests>=2.32
 numpy>=1.26
 edge-tts>=7.2
-kokoro-onnx>=0.4.9
+kokoro-onnx>=0.4.7
 soundfile>=0.12

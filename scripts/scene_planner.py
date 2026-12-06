@@ -7,7 +7,7 @@ camera positions per shot type, tracking character positions through actions
 so shots stay continuous.
 """
 from __future__ import annotations
-import json, math
+import json, math, re
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +32,26 @@ class StoryValidationError(ValueError):
 def _require(cond: bool, msg: str) -> None:
     if not cond:
         raise StoryValidationError(msg)
+
+INDOOR_WORDS = ("room", "kitchen", "house", "home", "inside", "indoor", "bed", "office", "loft", "living",
+                "attic", "library", "classroom", "shop", "store", "basement", "hall", "studio", "cottage")
+
+def closest_environment(name: str, envs: list[str], notes: dict | None = None) -> str:
+    """The writer named a place that is not one of the sets: use the set that fits best (shared
+    words first, then indoors/outdoors), so a story is never thrown away for its place name."""
+    notes = notes or {}
+    stop = {"the", "a", "an", "of", "and", "with", "in", "on", "indoors", "outdoors"}
+    words = set(re.findall(r"[a-z]+", name.lower().replace("_", " "))) - stop
+    def env_words(e):
+        return set(re.findall(r"[a-z]+", f"{e} {notes.get(e, '')}".lower().replace("_", " "))) - stop
+    best = max(envs, key=lambda e: len(words & env_words(e)))
+    if words & env_words(best):
+        return best
+    def is_indoor(e):
+        n = str(notes.get(e, "")).upper()
+        return n.startswith("INDOORS") or (not n.startswith("OUTDOORS") and any(w in e for w in INDOOR_WORDS))
+    want_indoor = any(w in name.lower() for w in INDOOR_WORDS)
+    return next((e for e in envs if is_indoor(e) == want_indoor), envs[0])
 
 def validate_story(story: dict[str, Any], allowed: set[str] | list[str] | None = None,
                    assets: dict | None = None) -> dict[str, Any]:
@@ -69,7 +89,10 @@ def validate_story(story: dict[str, Any], allowed: set[str] | list[str] | None =
             c["name"] = series_cast.PET["name"]
     duration = float(story["duration_seconds"])
     _require(duration >= 15, "duration_seconds must be at least 15")
+    notes = (assets or {}).get("environment_notes", {}) if assets is not None else {}
     for scene in story["scenes"]:
+        if scene.get("environment") not in envs and envs:
+            scene["environment"] = closest_environment(str(scene.get("environment") or ""), sorted(envs), notes)
         _require(scene.get("environment") in envs, f"environment must be one of {sorted(envs)}")
         # set dressing: unknown names are dropped (never fatal), known library props kept
         scene["props"] = [x for x in scene.get("props", []) if isinstance(x, str) and x in known_props]

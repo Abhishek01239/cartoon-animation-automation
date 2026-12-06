@@ -92,7 +92,19 @@ def _messages(genre: str, duration_seconds: int, catalog: dict, avoid_titles: li
               rl_guidance: str | None, correction: str = "", pool: list[str] | None = None,
               assets: dict | None = None) -> list[dict[str, str]]:
     pool = sorted(pool or series_cast.ALL_IDS)
-    env_rule, obj_rule, prop_rule = _asset_rules(assets or library.story_assets())
+    assets = assets or library.story_assets()
+    env_rule, obj_rule, prop_rule = _asset_rules(assets)
+    if assets.get("own_backgrounds"):
+        # Only the channel's own sets exist: never suggest other places (park, beach, forest...).
+        settings_rule = ("The story happens ONLY in the environments listed next; no other place exists "
+                         f"(environment must be exactly one of: {', '.join(assets['environments'])}). ")
+        style_rule = "Scene style: warm storybook 3D, rich saturated colours and clear cinematic depth. "
+    else:
+        settings_rule = f"Settings: {series_cast.SERIES['settings']} "
+        style_rule = ("Scene style reference (original scenes only, never copy reference characters): warm storybook 3D; "
+                      "cozy wooden cottage interiors with bookshelves, fireplace, armchair, rugs and lived-in props; sunlit "
+                      "forest/garden exteriors with lush trees, fences, flowers and dirt paths; rich saturated colours and "
+                      "clear cinematic depth. ")
     system = (
         f"You write episodes of the original family 3D cartoon series '{series_cast.SERIES['title']}' as strict JSON only. "
         f"Audience: {series_cast.SERIES['audience']}. Write in natural American English (US spelling) that children in "
@@ -105,8 +117,8 @@ def _messages(genre: str, duration_seconds: int, catalog: dict, avoid_titles: li
         "scenes:[{id, environment, props:[], shots:[{id,type,start,end,actions:[{character,action,from,to,object}],vehicle?}], "
         "dialogue:[{speaker,text,emotion,start}]}]}. List in characters only the ones you cast; ids must be exactly the ids above; the dog never speaks "
         "and only does walk/idle/look. "
-        f"Settings: {series_cast.SERIES['settings']} {env_rule}{prop_rule}"
-        "Scene style reference (original scenes only, never copy reference characters): warm storybook 3D; cozy wooden cottage interiors with bookshelves, fireplace, armchair, rugs and lived-in props; sunlit forest/garden exteriors with lush trees, fences, flowers and dirt paths; rich saturated colours and clear cinematic depth. "
+        f"{settings_rule}{env_rule}{prop_rule}"
+        f"{style_rule}"
         "Shot types: wide_establishing, tracking_side, medium_two_shot, closeup_reaction, over_shoulder, wide_finale, low_angle, object_closeup, reaction. "
         f"Actions: walk (with from/to [x,y], x between -6 and 3, y between -1 and 1.5), idle, talk, point, {obj_rule}, unlock (object treasure_chest), wave, look. "
         "Shots must be contiguous and cover 0 to duration_seconds. First dialogue line starts within 3 seconds and hooks the viewer with a question or surprise. "
