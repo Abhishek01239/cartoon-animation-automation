@@ -8,7 +8,7 @@ on shot boundaries.
 from __future__ import annotations
 import math
 
-from physics_motion import FPS, KEY_POS, CHEST_POS, wrap_angle, lerp_angle, smoothstep
+from physics_motion import FPS, KEY_POS, CHEST_POS, FADE_S, wrap_angle, lerp_angle, smoothstep, scene_changes
 
 # Framing per shot type: (distance, camera height, lens mm, target height, f-stop)
 FRAMING = {
@@ -105,8 +105,11 @@ def camera_track(shots, motions, width, height, fps: int = FPS) -> dict:
     sensor_w = 36.0 * (width / height if portrait else 1.0)    # sensor fit AUTO: 36 mm on the long side
     step = 1.0 / fps
     track = {}
+    changes = scene_changes(shots)
     for si, shot in enumerate(shots):
         s0 = float(shot["start"]); s1 = float(shot["end"]); typ = shot.get("type", "medium_two_shot")
+        if any(abs(s0 - c) < 1e-6 for c in changes) and typ in TIGHT + ("low_angle",):
+            typ = "wide_establishing"          # a new place opens wide, with everyone walking in
         lens = FRAMING.get(typ, FRAMING["medium_two_shot"])[2]
         hfov = 2 * math.atan(sensor_w / 2 / lens)
         ids = _subjects(shot, motions)
@@ -128,8 +131,9 @@ def camera_track(shots, motions, width, height, fps: int = FPS) -> dict:
     return track
 
 
-def validate_camera(track: dict, fps: int = FPS) -> dict:
-    """Inside a shot the camera must glide: no jumps, no jerks, no whip pans."""
+def validate_camera(track: dict, fps: int = FPS, changes=()) -> dict:
+    """Inside a shot the camera must glide: no jumps, no jerks, no whip pans. While the picture
+    is faded out for a change of place (`changes`: scene_changes times) nothing is seen."""
     frames = sorted(track)
     worst_speed = worst_accel = worst_aim = 0.0
     dt = 1.0 / fps
@@ -140,6 +144,8 @@ def validate_camera(track: dict, fps: int = FPS) -> dict:
         ea, eb, ec = track[a], track[b], track[c]
         if not (ea[4] == eb[4] == ec[4]) or c - a != 2:
             continue                                   # a cut between shots is allowed
+        if any(abs((b - 1) / fps - t) <= FADE_S for t in changes):
+            continue
         v1 = [(eb[0][k] - ea[0][k]) / dt for k in range(3)]
         v2 = [(ec[0][k] - eb[0][k]) / dt for k in range(3)]
         worst_speed = max(worst_speed, math.hypot(*v2))

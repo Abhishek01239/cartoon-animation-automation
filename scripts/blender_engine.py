@@ -19,7 +19,7 @@ import look_dev
 from character_animation import (F, key_bone, key_obj, bake_face, move_along)
 from physics_motion import (Motion, PERSONAL_SPACE, separate_target, detour_path, frame_of,
                             lerp_angle, wrap_angle, smoothstep, lerp, clamp_to_walk_area,
-                            choreograph, REST_YAW, CHEST_POS)
+                            choreograph, REST_YAW, CHEST_POS, FADE_S)
 from camera_plan import camera_track
 from face_motion import face_plans
 
@@ -709,6 +709,42 @@ def background_outdoor(env_name: str) -> bool:
     return env_name not in ("kitchen", "living_room")
 
 
+def place_segments(story, shots) -> list:
+    """[(start seconds, environment)] in story order, one entry per change of place."""
+    out = []
+    for shot in shots:
+        e = shot.get("environment")
+        if e is None:
+            continue
+        if not out or out[-1][1] != e:
+            out.append((0.0 if not out else float(shot["start"]), e))
+    if not out:
+        out = [(0.0, (story.get("scenes") or [{}])[0].get("environment", "sunny_park"))]
+    return out
+
+
+def show_only(place_objs, keep):
+    """Hide every place but `keep` (None: show all) for ray casts while dressing a set."""
+    for e, objs in place_objs.items():
+        for o in objs:
+            if o.name in bpy.data.objects:
+                o.hide_viewport = keep is not None and e != keep
+    bpy.context.view_layer.update()
+
+
+def key_places(scene, segments, place_objs):
+    """Show each place only during its scenes, give it its light (outdoors: sun and sky; rooms:
+    window light and a little more exposure) and fade through black at every change."""
+    for e, objs in place_objs.items():
+        for t, cur in segments:
+            for o in objs:
+                if o.name not in bpy.data.objects:
+                    continue
+                o.hide_render = o.hide_viewport = cur != e
+                o.keyframe_insert("hide_render", frame=F(t)); o.keyframe_insert("hide_viewport", frame=F(t))
+    look_dev.key_place_lighting(scene, [(t, background_outdoor(e)) for t, e in segments], F, FADE_S)
+
+
 def load_library_prop(pid: str, name: str):
     """One copy of a prop at its real height (library height_m), standing at the origin."""
     entry = LIB["props"][pid]
@@ -1114,6 +1150,7 @@ def main():
     p.add_argument("--frame-start", type=int, default=0)
     p.add_argument("--frame-end", type=int, default=0)
     p.add_argument("--debug-camera", default="", help="x,y,z,tx,ty,tz,lens: fixed camera for look-dev checks")
+    p.add_argument("--setup-only", default="", help="build and animate everything, save this .blend, render nothing")
     args = p.parse_args(argv)
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
     audio = json.loads(Path(args.audio).read_text(encoding="utf-8"))
@@ -1138,11 +1175,20 @@ def main():
         return dict(CHARACTERS[entry["id"]])
     chars = {c["id"]: make_character(c["id"], _spec_for(c)) for c in story.get("characters", []) if c["id"] != "dog"}
     dog = build_dog() if "dog" in story_char_ids else None
-    env_name = story["scenes"][0].get("environment", "sunny_park")
-    if env_name in LIB["backgrounds"]:
-        clouds = load_library_background(env_name)
-    else:
-        clouds = ENVIRONMENT_BUILDERS.get(env_name, build_park_scenery)()
+    # Every place the story visits is built once, on the same stage; only the current one is
+    # shown (scene changes cut to it while the picture is faded out).
+    segments = place_segments(story, shots)
+    places = list(dict.fromkeys(e for _t, e in segments))
+    env_name = places[0]
+    place_objs = {}
+    clouds = []
+    for e in places:
+        before = set(bpy.data.objects)
+        if e in LIB["backgrounds"]:
+            clouds += load_library_background(e)
+        else:
+            clouds += ENVIRONMENT_BUILDERS.get(e, build_park_scenery)()
+        place_objs[e] = [o for o in bpy.data.objects if o not in before]
     prop_name = "golden_key"; with_chest = False; picker = next(iter(chars), None)
     for shot in shots:
         for action in shot.get("actions", []):
@@ -1152,21 +1198,38 @@ def main():
                 with_chest = True
     env = build_props(prop_name, with_chest)
     env["clouds"] = clouds
-    set_props = [p for sc_ in story["scenes"] for p in sc_.get("props", [])]
-    env["set_props"] = place_set_props(list(dict.fromkeys(set_props)), skip=prop_name)
+    env["set_props"] = []
+    for e in places:                         # each place dressed with its own scenes' props
+        wanted = [p for sc_ in story["scenes"] if sc_.get("environment", env_name) == e for p in sc_.get("props", [])]
+        if not wanted:
+            continue
+        show_only(place_objs, e)             # props are placed by casting rays at this place's floor
+        before = set(bpy.data.objects)
+        env["set_props"] += place_set_props(list(dict.fromkeys(wanted)), skip=prop_name)
+        place_objs[e] += [o for o in bpy.data.objects if o not in before]
+    show_only(place_objs, None)
 
     # Look: one shadow-casting sun + sky fill, organic set dressing, filmic grade.
     outdoor = background_outdoor(env_name)
+    any_outdoor = any(background_outdoor(e) for e in places)
+    all_outdoor = all(background_outdoor(e) for e in places)
     look_dev.configure_render(scene, outdoor)
     look_dev.build_world(scene, outdoor)
-    look_dev.build_lights(scene, outdoor)
+    look_dev.build_lights(scene, all_outdoor)       # rooms add a window light
     try:
         look_dev.build_compositor(scene)
     except Exception as exc:
         print(f"[look] compositor grade skipped: {exc}")
         scene.render.use_compositing = False
-    look_dev.stylize_scene(outdoor)
+    before = set(bpy.data.objects)
+    look_dev.stylize_scene(any_outdoor)
+    first_out = next((e for e in places if background_outdoor(e)), None)
+    if first_out is not None:                        # grass, flowers and hills belong outdoors
+        place_objs[first_out] += [o for o in bpy.data.objects if o not in before]
     look_dev.stylize_characters(chars)
+    if len(places) > 1:
+        key_places(scene, segments, place_objs)
+        print("[engine] places: " + ", ".join(f"{e} from {t:.1f}s" for t, e in segments))
 
     cam_data = bpy.data.cameras.new("Cam"); cam_data.lens = 28
     cam_data.sensor_width = 36; cam_data.clip_start = 0.05; cam_data.clip_end = 200
@@ -1298,6 +1361,10 @@ def main():
     except Exception:
         pass  # polish only; never block rendering
     bpy.context.view_layer.update()
+    if args.setup_only:
+        bpy.ops.wm.save_as_mainfile(filepath=str(Path(args.setup_only).resolve()))
+        print(f"[engine] set up only: saved {args.setup_only}")
+        return 0
     if args.test:
         for fr in (60, 210, 360, 540, 660, 750, 840):
             scene.frame_set(fr)

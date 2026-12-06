@@ -40,6 +40,7 @@ STAGE_CENTER = Vector((-1.5, 0.25, 0.0))
 STAGE_HALF = (5.75, 1.6)               # half size along x / y
 CLEAR_HEIGHT = 2.4                     # nothing may stand in the walking lane below this
 REPORT = {"warnings": [], "checks": {}}
+STAGE_OVERRIDE = None                  # (x, y, turn_deg) of the stage in the model, from --stage
 
 
 def warn(msg):
@@ -298,8 +299,10 @@ def find_stage(meshes):
                 continue
             z, flat = loc.z, abs(nrm.z) > 0.85
             for _ in range(6):            # floor slabs / stacked layers: climb to the walkable top
-                up, un = _ray(Vector((x, y, z + 0.002)), Vector((0, 0, 1)), 0.5)
-                if up is None or abs(un.z) <= 0.85:
+                # inside a slab the next face up faces up (its top); a table seen from the
+                # floor faces down, so tables are never climbed onto
+                up, un = _ray(Vector((x, y, z + 0.002)), Vector((0, 0, 1)), 1.0)
+                if up is None or un.z <= 0.85:
                     break
                 z, flat = up.z, True
             hits[(i, j)] = (z, flat)
@@ -312,12 +315,25 @@ def find_stage(meshes):
         counts[z] = counts.get(z, 0) + 1
     z0 = max(counts, key=lambda z: (counts[z], -z))       # the most common walkable height
     cell = {}
+    covered = set()
     for k, (z, flat) in hits.items():
         if flat and abs(z - z0) <= 0.25:
             up, _ = _ray(Vector((lo.x + k[0] * step, lo.y + k[1] * step, z + 0.05)), Vector((0, 0, 1)), CLEAR_HEIGHT)
             cell[k] = "free" if up is None else "blocked"
+            if up is None:
+                roof, _ = _ray(Vector((lo.x + k[0] * step, lo.y + k[1] * step, z + CLEAR_HEIGHT)), Vector((0, 0, 1)), 8.0)
+                if roof is not None:
+                    covered.add(k)
         else:
             cell[k] = "other"
+    free_n = sum(1 for v in cell.values() if v == "free")
+    # a room: most of its open floor has a ceiling. Floor outside it (a terrace, the margin a
+    # model's floor plate sticks out past the walls) is not where the story happens
+    indoor = free_n > 0 and len(covered) > 0.3 * free_n
+    if indoor:
+        for k in cell:
+            if cell[k] == "free" and k not in covered:
+                cell[k] = "outside"
 
     def at(gx, gy):
         return cell.get((round((gx - lo.x) / step), round((gy - lo.y) / step)))
@@ -339,7 +355,8 @@ def find_stage(meshes):
                 def kinds(pts):
                     return [at(cx + x * ca - y * sa, cy + x * sa + y * ca) for x, y in pts]
                 lk = kinds(lane)
-                score = sum(1.0 if k == "free" else 0.25 if k == "blocked" else 0.0 for k in lk)
+                score = sum(1.0 if k == "free" else 0.3 if k == "outside" else 0.25 if k == "blocked" else 0.0
+                            for k in lk)
                 score += 0.3 * sum(1 for k in kinds(front) if k == "free")
                 score += 0.35 * min(len(lane) * 0.6, sum(1 for k in kinds(back) if k in ("blocked", "other")))
                 if best is None or score > best[0]:
@@ -351,7 +368,7 @@ def find_stage(meshes):
         n = 0
         while n * ds < 30:
             k = at(cx + (dx * n * ds) * ca - (dy * n * ds) * sa, cy + (dx * n * ds) * sa + (dy * n * ds) * ca)
-            if k not in ("free", "blocked"):
+            if k not in ("free", "blocked", "outside"):
                 break
             n += 1
         return n * ds
@@ -363,6 +380,8 @@ def find_stage(meshes):
              + ("" if scale <= 1.6 else " (still small: walls in the walking lane are cut away)"))
         scale = min(scale, 1.6)
     REPORT["checks"]["open_floor_m"] = [round(width, 1), round(depth, 1)]
+    REPORT["checks"]["stage"] = {"centre": [round(cx, 2), round(cy, 2), round(z0, 2)], "turn_deg": round(math.degrees(ang)),
+                                 "model": [[round(v, 1) for v in lo], [round(v, 1) for v in hi]], "score": round(_score, 1)}
     return Vector((cx, cy, z0)), ang, scale
 
 
@@ -371,6 +390,30 @@ def place_background(meshes, center, ang, scale=1.0):
     m = (Matrix.Translation(STAGE_CENTER) @ Matrix.Scale(scale, 4) @ Matrix.Rotation(-ang, 4, "Z")
          @ Matrix.Translation(-center))
     transform_all(meshes, m)
+
+
+def _ceiling_height():
+    """Height of the room's ceiling over the stage, or None outdoors.
+
+    A ceiling is a big flat surface overhead; its normal may point either way (many room
+    models are built from one-sided planes facing up). Tree crowns and lamps are too small
+    to count, so gardens keep their trees."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    zs = []
+    for dx, dy in ((0, 0), (-3, 0), (3, 0), (0, 1), (-3, 1), (3, 1)):
+        o = STAGE_CENTER + Vector((dx, dy, 0.3))
+        for _ in range(4):                       # look past lamps and shelves to the ceiling
+            hit, loc, nrm, _i, obj, _m = bpy.context.scene.ray_cast(dg, o, Vector((0, 0, 1)), distance=8.0)
+            if not hit:
+                break
+            big = obj is not None and min(obj.dimensions.x, obj.dimensions.y) * max(obj.scale) >= 4.0
+            if abs(nrm.z) > 0.7 and big and loc.z >= STAGE_CENTER.z + 2.0:   # tables are not ceilings
+                zs.append(loc.z)
+                break
+            o = loc + Vector((0, 0, 0.01))
+    if len(zs) < 2:
+        return None
+    return min(zs)
 
 
 def dollhouse_cut(meshes):
@@ -382,8 +425,7 @@ def dollhouse_cut(meshes):
     # Interiors: a downward-facing surface above the stage is the ceiling; everything at that
     # level goes (exteriors have none, so trees and roofs are never touched).
     bpy.context.view_layer.update()
-    loc, nrm = _ray(STAGE_CENTER + Vector((0, 0, 0.3)), Vector((0, 0, 1)), 8.0)
-    ceiling_z = loc.z if loc is not None and nrm.z < -0.7 else None
+    ceiling_z = _ceiling_height()
     REPORT["checks"]["interior"] = ceiling_z is not None
     def zone(c):
         in_lane = x0 < c.x < x1 and y0 < c.y < y1 and 0.06 <= c.z < CLEAR_HEIGHT
@@ -412,7 +454,9 @@ def dollhouse_cut(meshes):
             size = max(hi_.x - lo_.x, hi_.y - lo_.y)
             mid = (lo_ + hi_) / 2
             if hi_.z - lo_.z > 0.03 and size < 4.0:       # furniture, trees, toys: whole or nothing
-                if zone(Vector((mid.x, mid.y, max(mid.z, 0.07)))):
+                if ceiling_z is not None and lo_.z >= ceiling_z - 0.4:
+                    kill.update(part)                     # upstairs furniture (its floor is cut away)
+                elif zone(Vector((mid.x, mid.y, max(mid.z, 0.07)))):
                     kill.update(part)
                 continue
             for f in part:                                # big parts (walls): face by face
@@ -436,17 +480,44 @@ def dollhouse_cut(meshes):
     return meshes
 
 
+FLOOR_UV = []                          # set by floor_material for texture atlases
+
+
 def floor_material(meshes):
-    """Material of the floor under the stage (for the filler ground plane)."""
-    loc, nrm = None, None
+    """Material of the floor around the stage (for the filler ground plane): the one most of
+    the floor is made of, so a rug in the middle of the room is not copied over the world."""
     bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
-    hit, loc, nrm, idx, obj, _m = bpy.context.scene.ray_cast(dg, STAGE_CENTER + Vector((0, 0, 1.0)), Vector((0, 0, -1)),
-                                                            distance=3.0)
-    if hit and obj is not None and obj.type == "MESH":
-        poly = obj.data.polygons[idx] if idx < len(obj.data.polygons) else None
-        if poly is not None and obj.material_slots:
-            return obj.material_slots[poly.material_index].material
+    votes = {}
+    uvs = {}
+    for gx in range(-12, 13):
+        for gy in range(-6, 13):
+            o = STAGE_CENTER + Vector((gx * 0.5, gy * 0.5, 1.0))
+            hit, loc, nrm, idx, obj, _m = bpy.context.scene.ray_cast(dg, o, Vector((0, 0, -1)), distance=1.3)
+            if not hit or obj is None or obj.type != "MESH" or nrm.z < 0.85 or abs(loc.z - STAGE_CENTER.z) > 0.12:
+                continue
+            poly = obj.data.polygons[idx] if idx < len(obj.data.polygons) else None
+            if poly is not None and obj.material_slots:
+                m = obj.material_slots[poly.material_index].material
+                if m is not None:
+                    votes[m.name] = votes.get(m.name, 0) + 1
+                    uv = obj.data.uv_layers.active
+                    if uv is not None:
+                        uvs.setdefault(m.name, []).append([uv.data[li].uv.copy() for li in poly.loop_indices])
+    if votes:
+        name = max(votes, key=votes.get)
+        FLOOR_UV.clear()
+        polys = uvs.get(name, [])
+        if polys:
+            pts = [u for poly in polys for u in poly]
+            span = max(max(u.x for u in pts) - min(u.x for u in pts), max(u.y for u in pts) - min(u.y for u in pts))
+            if span < 0.9:
+                # a texture atlas (the floor uses a corner of an image holding many things): a plane
+                # mapped 0..1 would show the whole sheet, so the filler takes the floor's colour only
+                c = polys[0]
+                FLOOR_UV.append((sum(u.x for u in c) / len(c), sum(u.y for u in c) / len(c)))
+                REPORT["checks"]["fill"] = "floor colour (texture atlas)"
+        return bpy.data.materials[name]
     m = bpy.data.materials.new("lib_ground_fill"); m.use_nodes = True
     m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.45, 0.42, 0.36, 1)
     return m
@@ -496,6 +567,11 @@ def build_background(cid, meshes, out_dir, tmp):
     ac.limit_triangles(meshes)
     unit_fix(meshes, "background")
     center, ang, scale = find_stage(meshes)
+    if STAGE_OVERRIDE:
+        # chosen by hand from a floor plan (rooms whose open floor the search cannot read)
+        x, y, deg = STAGE_OVERRIDE
+        center, ang, scale = Vector((x, y, center.z)), math.radians(deg), 1.0
+        REPORT["checks"]["stage"]["chosen_by_hand"] = [x, y, deg]
     if scale > 1.25 and not _covered(center):
         # outdoors with too little open floor to stand on: buildings, dioramas, a row of
         # houses. Cutting them open would wreck them, so they stand behind the stage instead,
@@ -513,6 +589,9 @@ def build_background(cid, meshes, out_dir, tmp):
         ground = bpy.context.active_object; ground.name = ground.data.name = f"lib_bg_{cid}_groundfill"
         if mat is not None:
             ground.data.materials.append(mat)
+            if FLOOR_UV and ground.data.uv_layers:
+                for d in ground.data.uv_layers.active.data:
+                    d.uv = FLOOR_UV[0]
         meshes.append(ground)
     lo, hi = bounds(meshes)
     REPORT["checks"].update({"size_m": [round(hi[i] - lo[i], 1) for i in range(3)],
@@ -641,7 +720,11 @@ def main():
     ap.add_argument("--source", required=True)
     ap.add_argument("--id", required=True)
     ap.add_argument("--out", default="")
+    ap.add_argument("--stage", default="", help="background only: x,y,turn_deg of the stage centre in the model")
     a = ap.parse_args(argv)
+    global STAGE_OVERRIDE
+    if a.stage:
+        STAGE_OVERRIDE = tuple(float(v) for v in a.stage.split(","))
     cid = re.sub(r"[^a-z0-9_]", "_", a.id.lower()).strip("_")
     src = Path(a.source).resolve()
     folder = "Props" if a.kind == "prop" else "Backgrounds"

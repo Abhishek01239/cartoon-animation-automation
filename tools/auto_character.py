@@ -760,6 +760,12 @@ def rebuild_materials(meshes, tmp: Path):
             base = _find_image(m, "Base Color", ("diffuse", "basecolor", "base_color", "albedo", "_col", "color", "_d."),
                                NOT_COLOR, fallback=True)
             alpha = _find_image(m, "Alpha", ("opacity", "alpha"), ("metal", "rough", "normal", "spec"))
+            if alpha is None and m.use_nodes:
+                # glTF cut-outs (leaves, lace, hair cards): the colour image's own alpha drives Alpha
+                b0 = next((x for x in m.node_tree.nodes if x.type == "BSDF_PRINCIPLED"), None)
+                lk = b0.inputs["Alpha"].links[0] if b0 and b0.inputs["Alpha"].links else None
+                if lk and lk.from_node.type == "TEX_IMAGE" and lk.from_node.image and lk.from_socket.name == "Alpha":
+                    alpha = lk.from_node.image
             normal = _find_image(m, "Normal", ("normal", "_nrm", "_n."), ("micro", "detail"))
             ao = _find_image(m, "Base Color", ("_ao", "ambientocc"), ("micro", "mnao"))
             blend = _find_image(m, "Base Color", ("blend_multiply", "blendmultiply"), ())

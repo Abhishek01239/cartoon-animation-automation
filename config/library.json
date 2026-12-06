@@ -1,42 +1,83 @@
 {
-  "props": {
-    "pony_car": {
-      "id": "pony_car",
-      "name": "little orange car",
-      "file": "private_assets/Props/pony_car/pony_car.blend",
-      "built_height": 1.336,
-      "built_size": [
-        1.437,
-        2.371,
-        1.336
-      ],
-      "vehicle": true,
-      "wheels": [
-        "fl",
-        "fr",
-        "rl",
-        "rr"
-      ],
-      "wheel_radius": 0.206,
-      "description": "a cute round little orange cartoon car with a cream roof and big headlights",
-      "height_m": 1.34,
-      "pickable": false,
-      "profiled_from": "check sheet (looked at by hand)"
+    "props": {
+        "pony_car": {
+            "id": "pony_car",
+            "name": "little orange car",
+            "file": "private_assets/Props/pony_car/pony_car.blend",
+            "built_height": 1.336,
+            "built_size": [
+                1.437,
+                2.371,
+                1.336
+            ],
+            "vehicle": true,
+            "wheels": [
+                "fl",
+                "fr",
+                "rl",
+                "rr"
+            ],
+            "wheel_radius": 0.206,
+            "description": "a cute round little orange cartoon car with a cream roof and big headlights",
+            "height_m": 1.34,
+            "pickable": false,
+            "profiled_from": "check sheet (looked at by hand)"
+        }
+    },
+    "backgrounds": {
+        "house_street": {
+            "id": "house_street",
+            "name": "house street",
+            "file": "private_assets/Backgrounds/house_street/house_street.blend",
+            "interior": false,
+            "size_m": [
+                80.0,
+                80.0,
+                8.6
+            ],
+            "description": "OUTDOORS: a sunny neighbourhood street with three cartoon houses side by side (a white house with a balcony, a blue stone house with an orange roof and a peach house), front porches and steps, a lawn and a paved path in front",
+            "profiled_from": "check sheet (looked at by hand)",
+            "outdoor": true
+        },
+        "city_loft": {
+            "id": "city_loft",
+            "name": "city loft",
+            "file": "private_assets/Backgrounds/city_loft/city_loft.blend",
+            "interior": true,
+            "size_m": [
+                80.0,
+                80.0,
+                19.3
+            ],
+            "description": "INDOORS: a modern two-storey city apartment with white wooden floors, a black spiral staircase, grey sofas, round rugs, shelves and big mountain paintings, with city towers outside",
+            "profiled_from": "check sheet (looked at by hand)"
+        },
+        "home_living_room": {
+            "id": "home_living_room",
+            "name": "home living room",
+            "file": "private_assets/Backgrounds/home_living_room/home_living_room.blend",
+            "interior": true,
+            "size_m": [
+                80.0,
+                80.0,
+                6.0
+            ],
+            "description": "INDOORS: a bright family living room with wooden floors, soft white rugs, a frosted glass door, a potted olive tree and peach walls",
+            "profiled_from": "check sheet (looked at by hand)"
+        },
+        "mini_office": {
+            "id": "mini_office",
+            "name": "loft office",
+            "file": "private_assets/Backgrounds/mini_office/mini_office.blend",
+            "interior": true,
+            "size_m": [
+                80.0,
+                80.0,
+                6.1
+            ],
+            "description": "INDOORS: a bright open loft with light tiled floors and soft rugs, a white sofa corner, a round dining table with chairs, a wooden floating staircase and big windows",
+            "profiled_from": "check sheet (looked at by hand)",
+            "stage": "chosen by hand (--stage 0.4,-4.4,0)"
+        }
     }
-  },
-  "backgrounds": {
-    "house_street": {
-      "id": "house_street",
-      "name": "house street",
-      "file": "private_assets/Backgrounds/house_street/house_street.blend",
-      "interior": false,
-      "size_m": [
-        80.0,
-        80.0,
-        8.6
-      ],
-      "description": "a sunny neighbourhood street with three cartoon houses side by side (a white house with a balcony, a blue stone house with an orange roof and a peach house), front porches and steps, a lawn and a paved path in front",
-      "profiled_from": "check sheet (looked at by hand)"
-    }
-  }
 }

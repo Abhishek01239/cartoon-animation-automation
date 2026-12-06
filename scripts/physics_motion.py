@@ -252,6 +252,7 @@ class Motion:
     squats: list = field(default_factory=list)          # (t0, t_down, t_up, t1, depth)
     gestures: list = field(default_factory=list)
     walks: list = field(default_factory=list)           # (t0, t1) of walking
+    cuts: list = field(default_factory=list)            # times of scene changes (the character is moved)
 
     def __post_init__(self):
         self.root_keys.append((0.0, self.pos[0], self.pos[1], self.yaw))
@@ -423,6 +424,40 @@ class Motion:
 
     def gesture(self, kind: str, t0: float, t1: float):
         self.gestures.append(Gesture(kind, t0, t1))
+
+    def truncate(self, t: float):
+        """Drop everything planned after t (a scene change ends whatever was still going on)."""
+        if self.time <= t and self.root_keys[-1][0] <= t:
+            return
+        x, y, yaw = self.root_at(t)
+        self.root_keys = [k for k in self.root_keys if k[0] < t] + [(t, x, y, yaw)]
+        for side in ("L", "R"):
+            evs = [ev for ev in self.feet[side] if ev.t_lift < t]
+            if evs and evs[-1].t_land > t:
+                ev = evs[-1]
+                evs[-1] = FootEvent(ev.t_lift, t, ev.start, ev.end, ev.lift)
+            self.feet[side] = evs
+        self.walks = [(a, min(b, t)) for a, b in self.walks if a < t]
+        self.gestures = [Gesture(g.kind, g.t0, min(g.t1, t)) for g in self.gestures if g.t0 < t]
+        self.squats = [sq for sq in self.squats if sq[3] <= t]
+        self.pos, self.yaw, self.time = (x, y), wrap_angle(yaw), t
+
+    def place(self, t: float, pos, yaw: float):
+        """Scene change: the character is somewhere else from time t on (it happens while the
+        picture is faded out, so nothing is seen moving). Feet are planted at the new spot."""
+        self.truncate(t)
+        self.hold_until(t)
+        t2 = t + 1.0 / (4 * FPS)
+        self.root_keys.append((t2, pos[0], pos[1], yaw))
+        for side, sgn in (("L", 1), ("R", -1)):
+            fx, fy = self._lateral(pos, yaw, sgn)
+            self.feet[side].append(FootEvent(t, t2, self._foot_at(side, t), (fx, fy, yaw), 0.0))
+        self.pos, self.yaw, self.time = (pos[0], pos[1]), wrap_angle(yaw), t2
+        self.cuts.append(t)
+
+    def near_cut(self, t: float, margin: float = 0.0) -> bool:
+        """Inside a scene change (the picture is faded out from FADE_S before to FADE_S after)."""
+        return any(c - FADE_S - margin <= t <= c + FADE_S + margin for c in self.cuts)
 
     # --- sampling ------------------------------------------------------
     def root_at(self, t):
@@ -602,6 +637,9 @@ def foot_slide(motion: Motion, fps: int = FPS, until: float = 60.0) -> float:
             t = i / fps
             swinging = any(ev.t_lift - 1e-6 <= t <= ev.t_land + 1e-6 for ev in motion.feet[side])
             p = motion.foot_sample(side, t)
+            if motion.near_cut(t, 2.0 / fps):
+                prev = None
+                continue
             if prev is not None and not swinging and not prev[1]:
                 worst = max(worst, math.hypot(p[0] - prev[0][0], p[1] - prev[0][1]))
             prev = (p, swinging)
@@ -626,6 +664,95 @@ def _facing_partners(cid, motions, cheat=0.45):
     to_partner = math.atan2(cy - m.pos[1], cx - m.pos[0])
     return lerp_angle(to_partner, -math.pi / 2, cheat)
 
+# Scene changes (the story moves to another place, e.g. from the street into the house):
+# everyone walks out (away from the camera, as if going in through a door), the picture fades
+# to black, the new place fades in and everyone walks in from the back of the new set.
+EXIT_TIME = 2.8          # seconds of walking out before the change
+ENTER_TIME = 2.8         # seconds of walking in after it
+EXIT_DIR = (0.2, 0.98)   # away from the camera (into the house), a little to the right
+TRAVEL = 1.8             # metres walked out and in (at most)
+FADE_S = 0.45            # fade to black / back in (blender_engine keys the same times)
+
+
+def scene_changes(shots) -> list:
+    """Start times of the shots where the story moves to another environment."""
+    out, prev = [], None
+    for shot in shots:
+        env = shot.get("environment")
+        if env is not None and prev is not None and env != prev:
+            out.append(float(shot["start"]))
+        if env is not None:
+            prev = env
+    return out
+
+
+def _travel(motions: dict, homes: dict, avail: float) -> dict:
+    """How far each character walks out (or in) in `avail` seconds at its own pace. Two lined up
+    one behind the other (along the exit direction) walk the same distance, so the spots they
+    walk to (or come in from) stay as far apart as they were."""
+    dist = {c: min(TRAVEL, 0.72 * MAX_WALK_SPEED * m.scale * avail) for c, m in motions.items()}
+    ids = list(motions)
+    for _ in range(len(ids)):
+        for i, a in enumerate(ids):
+            for b in ids[i + 1:]:
+                pa, pb = homes[a], homes[b]
+                side = abs((pb[0] - pa[0]) * EXIT_DIR[1] - (pb[1] - pa[1]) * EXIT_DIR[0])
+                if side < PERSONAL_SPACE + 0.1:
+                    dist[a] = dist[b] = min(dist[a], dist[b])
+    return dist
+
+
+def _walk_clear(m: "Motion", others: list, starts, t_end_of, path_of) -> bool:
+    """Walk m at the first start time that keeps clear of everyone; False if none does."""
+    for ts in starts:
+        cand = copy.deepcopy(m)
+        cand.walk(ts, t_end_of(ts), path_of(cand))
+        horizon = max([cand.time] + [o.time for o in others]) + 0.3
+        if not _collides(cand, others, ts, horizon):
+            m.__dict__.update(cand.__dict__)
+            return True
+    return False
+
+
+def change_scene(motions: dict, tc: float):
+    """Walk everyone out before tc and back in after it, in the same arrangement. Everyone turns
+    first; the one in front goes first and anyone behind waits until the way is clear, so nobody
+    bumps into anyone."""
+    homes = {}
+    for cid, m in motions.items():
+        if m.time > tc - 0.1:
+            m.truncate(tc - 0.1)
+        homes[cid] = m.pos
+    proj = {c: homes[c][0] * EXIT_DIR[0] + homes[c][1] * EXIT_DIR[1] for c in motions}
+    t0 = max([m.time for m in motions.values()] + [tc - EXIT_TIME])
+    heading = math.atan2(EXIT_DIR[1], EXIT_DIR[0])
+    if tc - 0.1 - t0 >= 1.4:
+        t_move = max(m.turn_to(t0, heading) for m in motions.values())
+        dist = _travel(motions, homes, tc - 0.1 - t_move)
+        for c in sorted(motions, key=lambda c: -proj[c]):            # front-most first
+            m = motions[c]
+            avail = tc - 0.1 - t_move
+            if avail < 0.8:
+                break
+            d = dist[c]
+            m.hold_until(t_move)
+            others = [o for k, o in motions.items() if k != c]
+            _walk_clear(m, others, [t_move + k * 0.4 for k in range(4) if tc - 0.1 - t_move - k * 0.4 >= 0.8],
+                        lambda ts: tc - 0.1,
+                        lambda cand: [cand.pos, (cand.pos[0] + EXIT_DIR[0] * d, cand.pos[1] + EXIT_DIR[1] * d)])
+    dist = _travel(motions, homes, ENTER_TIME - 0.1)
+    for cid, m in motions.items():                                    # everyone at the new place's door
+        hx, hy = homes[cid]
+        d = dist[cid]
+        m.place(tc - 0.01, (hx + EXIT_DIR[0] * d, hy + EXIT_DIR[1] * d), heading + math.pi)  # after the old shot's last frame
+    for c in sorted(motions, key=lambda c: proj[c]):                  # the one nearest the camera leads
+        m = motions[c]
+        others = [o for k, o in motions.items() if k != c]
+        starts = [tc + 0.05 + k * 0.4 for k in range(6)]
+        if not _walk_clear(m, others, starts, lambda ts: ts + ENTER_TIME - 0.05, lambda cand: [cand.pos, homes[c]]):
+            m.walk(starts[-1], starts[-1] + ENTER_TIME - 0.05, [m.pos, homes[c]])
+
+
 def choreograph(story, shots, audio, scales, positions, with_chest):
     """Turn shot actions into physically plausible motion for every human character."""
     placed = {}
@@ -634,8 +761,11 @@ def choreograph(story, shots, audio, scales, positions, with_chest):
     motions = {cid: Motion(cid, placed[cid], REST_YAW, scale=sc) for cid, sc in scales.items()}
     solid = [(CHEST_POS[0], CHEST_POS[1], 0.85)] if with_chest else []
     grab_time = open_time = sparkle_from = picker = None
+    changes = scene_changes(shots)
     for shot in shots:
         s0 = float(shot["start"]); s1 = float(shot["end"])
+        if any(abs(s0 - c) < 1e-6 for c in changes):
+            change_scene(motions, s0)
         acted = set()
         for action in shot.get("actions", []):
             cid = action["character"]; kind = action["action"]
@@ -711,7 +841,7 @@ def validate_motion(motions: dict, duration: float, fps: int = FPS) -> dict:
                 ra, rb = roots[ids[a]], roots[ids[b]]
                 min_gap = min(min_gap, math.hypot(ra[0] - rb[0], ra[1] - rb[1]))
         for c, r in roots.items():
-            if c in prev:
+            if c in prev and not motions[c].near_cut(t, 2.0 * step):
                 p = prev[c]
                 sc = motions[c].scale
                 worst_speed = max(worst_speed, math.hypot(r[0] - p[0], r[1] - p[1]) / step / sc)
@@ -764,6 +894,9 @@ def smoothness_metrics(motions: dict, duration: float, fps: int = FPS) -> dict:
             if len(hist) < 3:
                 continue
             a, b, c = hist[-3], hist[-2], hist[-1]
+            if m.near_cut((i - 1) / fps, HIP_FILTER_S + 2.0 / fps):
+                hist.pop(0)
+                continue
             for g in worst:
                 for va, vb, vc in zip(a[g], b[g], c[g]):
                     d1 = vb - va; d2 = vc - vb

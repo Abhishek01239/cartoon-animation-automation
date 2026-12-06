@@ -136,6 +136,50 @@ def build_lights(scene, outdoor: bool = True):
     return sun
 
 
+# Light per kind of place: (exposure, sky strength, sun energy, window energy)
+PLACE_LIGHT = {True: (0.0, 1.0, 3.6, 0.0), False: (0.25, 0.45, 1.2, 600.0)}
+BLACK_EXPOSURE = -9.0
+
+
+def key_place_lighting(scene, segments, frame_of, fade_s):
+    """segments: [(start seconds, outdoor)]. Keys the light of each place (switching on the cut)
+    and an exposure fade to black before each change and back after it."""
+    world = scene.world
+    bg = next((n for n in world.node_tree.nodes if n.type == "BACKGROUND"), None) if world and world.use_nodes else None
+    sun = bpy.data.objects.get("Sun"); window = bpy.data.objects.get("Window")
+    vs = scene.view_settings
+    def put(frame, outdoor, exposure=None):
+        exp, sky, sun_e, win_e = PLACE_LIGHT[outdoor]
+        vs.exposure = exp if exposure is None else exposure
+        scene.keyframe_insert('view_settings.exposure', frame=frame)
+        if bg is not None:
+            bg.inputs["Strength"].default_value = sky
+            bg.inputs["Strength"].keyframe_insert("default_value", frame=frame)
+        if sun is not None:
+            sun.data.energy = sun_e; sun.data.keyframe_insert("energy", frame=frame)
+        if window is not None:
+            window.data.energy = win_e; window.data.keyframe_insert("energy", frame=frame)
+    prev = None
+    for t, outdoor in segments:
+        f = frame_of(t)
+        if prev is None:
+            put(f, outdoor)
+        else:
+            fps = scene.render.fps
+            n = max(2, int(round(fade_s * fps)))
+            put(f - n, prev)                                      # full light...
+            put(f - 1, prev, BLACK_EXPOSURE)                      # ...faded out on the old place
+            put(f, outdoor, BLACK_EXPOSURE)                       # cut while black
+            put(f + n, outdoor)                                   # fade in on the new place
+        prev = outdoor
+    # lights and sky switch exactly on the cut (constant keys); exposure eases in and out
+    for idb in [world.node_tree if world else None, sun.data if sun else None, window.data if window else None]:
+        ad = getattr(idb, "animation_data", None) if idb is not None else None
+        for fc in (ad.action.fcurves if ad and ad.action else []):
+            for kp in fc.keyframe_points:
+                kp.interpolation = "CONSTANT"
+
+
 def build_compositor(scene):
     """Distance haze from the mist pass, a gentle film grade and a soft vignette."""
     try:

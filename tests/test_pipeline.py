@@ -670,3 +670,82 @@ class TestPaintedFace(unittest.TestCase):
         rgb, depth, ys, zs = self._face(mouth=False)
         rgb[~np.isnan(depth)] = (0.85, 0.62, 0.48)
         self.assertIsNone(pf.detect(rgb, depth, ys, zs))
+
+
+class TestSceneChanges(unittest.TestCase):
+    """Stories that move between places: walk out, fade, walk in at the new place."""
+
+    @staticmethod
+    def _story(seed, ids, places):
+        import random
+        r = random.Random(seed)
+        shots, t, env = [], 0.0, places[0]
+        while t < 60:
+            d = min(60 - t, r.uniform(4, 12)); acts = []
+            if r.random() < 0.35:
+                env = r.choice([e for e in places if e != env])
+            for c in r.sample(ids, r.randint(1, len(ids))):
+                k = r.choice(["walk", "walk", "talk", "point", "wave", "pick_up", "look"])
+                a = {"character": c, "action": k}
+                if k == "walk":
+                    a["to"] = [r.uniform(-6, 3), r.uniform(-1, 1.5)]
+                acts.append(a)
+            shots.append({"start": t, "end": t + d, "actions": acts, "environment": env}); t += d
+        return shots
+
+    def _run(self, shots, ids):
+        import physics_motion as pm, cast
+        return pm.choreograph({"characters": [{"id": c} for c in ids]}, shots, {"timeline": []},
+                              {c: cast.scale_of(c) for c in ids},
+                              {c: cast.START_POSITIONS.get(c, (-5 + 2 * i, 0.3)) for i, c in enumerate(ids)}, False)
+
+    def test_walk_out_fade_and_walk_in(self):
+        import physics_motion as pm
+        ids = ["rosie", "nick"]
+        shots = [{"start": 0, "end": 10, "actions": [{"character": "rosie", "action": "talk"}], "environment": "street"},
+                 {"start": 10, "end": 20, "actions": [{"character": "nick", "action": "talk"}], "environment": "room"}]
+        self.assertEqual(pm.scene_changes(shots), [10.0])
+        m = self._run(shots, ids)["motions"]
+        for c in ids:
+            before, at_cut = m[c].root_at(7.0), m[c].root_at(9.9)
+            out = (at_cut[0] - before[0]) * pm.EXIT_DIR[0] + (at_cut[1] - before[1]) * pm.EXIT_DIR[1]
+            self.assertGreater(out, 0.3, c)                          # walked away (into the house)
+            self.assertEqual(m[c].cuts, [9.99])
+            self.assertTrue(m[c].near_cut(10.2) and not m[c].near_cut(11.0))
+            arrived = m[c].root_at(14.0)
+            self.assertLess(math.hypot(arrived[0] - before[0], arrived[1] - before[1]), 0.05, c)   # same spot, new place
+            self.assertGreater(m[c].root_at(10.1)[1], arrived[1] + 0.3, c)                          # came in from the back
+        self.assertTrue(pm.validate_motion(m, 20.0)["passed"])
+        self.assertEqual(pm.validate_smoothness(m, 20.0)["violations"], [])
+
+    def test_random_stories_moving_between_places_obey_physics(self):
+        import physics_motion as pm, camera_plan as cp
+        for seed in range(8):
+            ids = ["rosie", "nick", "max", "meera", "arjun"][: 2 + seed % 4]
+            shots = self._story(seed, ids, ["house_street", "city_loft", "home_living_room"])
+            m = self._run(shots, ids)["motions"]
+            self.assertTrue(pm.validate_motion(m, 60.0)["passed"], (seed, pm.validate_motion(m, 60.0)))
+            self.assertEqual(pm.validate_smoothness(m, 60.0)["violations"], [], seed)
+            for i, sh in enumerate(shots):
+                sh["type"] = list(cp.FRAMING)[(seed + i) % len(cp.FRAMING)]
+            cam = cp.validate_camera(cp.camera_track(shots, m, 1080, 1920), changes=pm.scene_changes(shots))
+            self.assertEqual(cam["violations"], [], seed)
+
+    def test_writer_is_told_it_can_move_between_places(self):
+        import groq_story
+        assets = {"environments": ["city_loft", "house_street"], "own_backgrounds": True,
+                  "environment_notes": {"city_loft": "INDOORS: a flat", "house_street": "OUTDOORS: a street"},
+                  "objects": ["golden_key"], "object_notes": {}, "props": [], "prop_notes": {}}
+        env, _obj, _props = groq_story._asset_rules(assets)
+        self.assertIn("move between places", env)
+        self.assertIn("INDOORS", env)
+        one = dict(assets, environments=["house_street"])
+        self.assertNotIn("move between places", groq_story._asset_rules(one)[0])
+
+    def test_library_rooms_are_indoors(self):
+        import library
+        lib = library.load()
+        for bid, e in lib["backgrounds"].items():
+            self.assertIn(e["description"].split(":")[0], ("INDOORS", "OUTDOORS"), bid)
+            self.assertEqual(e["description"].startswith("INDOORS"), bool(e.get("interior")), bid)
+            self.assertFalse(Path(e["file"]).is_absolute())

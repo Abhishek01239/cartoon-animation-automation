@@ -28,7 +28,7 @@ from quality_control import dialogue_overflow, run_qc, write_report
 from render_engine import IncompleteRender, render_all, render_frames
 from rl_feedback import guidance_and_genre, record_upload, refresh_from_analytics, rl_settings
 from scene_planner import START_POSITIONS, build_render_plan, load_json, write_json
-from physics_motion import choreograph, validate_motion, validate_smoothness
+from physics_motion import choreograph, validate_motion, validate_smoothness, scene_changes
 from camera_plan import camera_track, validate_camera
 from sound_engine import prepare_audio
 from video_editor import combine, make_thumbnail
@@ -117,7 +117,8 @@ def physics_check(plan: dict, audio_timeline: dict) -> dict:
     smooth = validate_smoothness(chor["motions"], duration)
     video = plan.get("video", {})
     cam = validate_camera(camera_track(plan["shots"], chor["motions"],
-                                       int(video.get("width", 1080)), int(video.get("height", 1920))))
+                                       int(video.get("width", 1080)), int(video.get("height", 1920))),
+                          changes=scene_changes(plan["shots"]))
     report["max_acceleration"] = smooth["max_acceleration"]
     report["camera"] = {k: v for k, v in cam.items() if k != "violations"}
     report["violations"] = report["violations"] + smooth["violations"] + cam["violations"]

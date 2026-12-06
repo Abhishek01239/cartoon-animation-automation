@@ -64,8 +64,14 @@ def _asset_rules(assets: dict) -> str:
     def notes(ids, d):
         return "; ".join(f"{i} ({d[i]})" if d.get(i) and d[i] != i else i for i in ids)
     if assets["own_backgrounds"]:
-        env = ("Environments (the channel's own 3D sets; use exactly one of these ids for every scene): "
+        env = ("Environments (the channel's own 3D sets; give every scene exactly one of these ids): "
                + notes(assets["environments"], assets["environment_notes"]) + ". ")
+        if len(assets["environments"]) > 1:
+            env += ("Stories may move between places (for example outside on the street, then into a room "
+                    "inside the house, then back out): start a new scene with the new environment. Use at most 3 "
+                    "places and at most 3 changes of place. At each change the characters automatically walk out, "
+                    "the picture fades and they walk in at the new place, which takes about 3 seconds on each "
+                    "side, so give every scene at least 9 seconds and no new walk in its first 3 seconds. ")
     else:
         env = f"Environments: {', '.join(assets['environments'])}. "
     obj = ("pick_up (object one of: " + notes(assets["objects"], assets["object_notes"]) + ")")
