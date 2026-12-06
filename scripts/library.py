@@ -42,6 +42,11 @@ def pickable(entry: dict) -> bool:
     return bool(entry.get("pickable")) and float(entry.get("height_m", 1.0)) <= MAX_PICKABLE_M
 
 
+def is_vehicle(entry: dict) -> bool:
+    """Built with separate wheels (tools/auto_asset.py): it can drive in a story."""
+    return bool(entry.get("vehicle"))
+
+
 def prop_scale(entry: dict) -> float:
     """Scale that gives the built prop its real height (from the profile)."""
     built = float(entry.get("built_height") or 0)
@@ -60,6 +65,7 @@ def story_assets(root: Path | str | None = None, data: dict | None = None) -> di
         "objects": sorted(picks) or list(BUILT_IN_OBJECTS),
         "object_notes": {k: v.get("description") or v.get("name") or k for k, v in picks.items()},
         "props": sorted(props),
+        "vehicles": sorted(k for k, v in props.items() if is_vehicle(v)),
         "prop_notes": {k: v.get("description") or v.get("name") or k for k, v in props.items()},
         "own_backgrounds": bool(bgs), "own_objects": bool(picks),
     }

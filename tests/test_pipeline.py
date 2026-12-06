@@ -505,3 +505,89 @@ class TestOwnLibrary(unittest.TestCase):
         for kind in ("props", "backgrounds"):
             for aid, e in library.load()[kind].items():
                 self.assertTrue(e["file"].startswith("private_assets/"), aid)
+
+
+class TestVehicles(unittest.TestCase):
+    """Vehicle props (built with separate wheels) can arrive, leave or pass in a story."""
+
+    def _assets(self):
+        import library
+        return {**library.story_assets("/nonexistent", {"props": {}, "backgrounds": {}}),
+                "props": ["pony_car", "sofa"], "vehicles": ["pony_car"]}
+
+    def test_moves_are_ordered_and_sensible(self):
+        import vehicle_motion as vm
+        # parked from the start: arriving first is impossible, leaving works, then it may come back
+        self.assertEqual([m for *_t, m in vm.order_moves([(2, 5, "arrive"), (1, 4, "leave"), (9, 12, "arrive")])],
+                         ["leave", "arrive"])
+        # first move arrive: it starts away; a second arrive while parked is dropped
+        self.assertEqual([m for *_t, m in vm.order_moves([(0, 3, "arrive"), (5, 8, "arrive"), (10, 13, "leave")])],
+                         ["arrive", "leave"])
+        self.assertEqual(vm.order_moves([(0, 3, "fly")]), [])
+
+    def test_arrive_brakes_to_a_stop_and_wheels_roll_the_distance(self):
+        import vehicle_motion as vm
+        segs = vm.plan_segments([(4.0, 7.0, "arrive")], park_x=-1.5)
+        before, mid, after = (vm.state_at(t, segs, -1.5) for t in (2.0, 5.0, 8.0))
+        self.assertFalse(before["visible"]); self.assertEqual(before["distance"], 0.0)
+        self.assertTrue(mid["visible"]); self.assertLess(mid["accel"], 0)          # braking
+        self.assertAlmostEqual(after["x"], -1.5); self.assertAlmostEqual(after["speed"], 0.0)
+        self.assertAlmostEqual(after["distance"], -1.5 - vm.OFF_LEFT)
+        # smooth: no jump between frames
+        xs = [vm.state_at(f / 30, segs, -1.5)["x"] for f in range(0, 300)]
+        self.assertLess(max(abs(b - a) for a, b in zip(xs, xs[1:])), 0.5)
+
+    def test_leave_pulls_away_and_disappears(self):
+        import vehicle_motion as vm
+        segs = vm.plan_segments([(10.0, 13.0, "leave")], park_x=0.6)
+        self.assertTrue(vm.state_at(5.0, segs, 0.6)["visible"])
+        self.assertAlmostEqual(vm.state_at(5.0, segs, 0.6)["x"], 0.6)
+        self.assertGreater(vm.state_at(10.5, segs, 0.6)["accel"], 0)              # pulling away
+        self.assertFalse(vm.state_at(20.0, segs, 0.6)["visible"])
+
+    def test_story_vehicle_moves_are_validated(self):
+        story = load_story_file(ROOT / "tests" / "fixtures" / "sample_story.json")
+        story = json.loads(json.dumps(story))
+        shots = story["scenes"][0]["shots"]
+        shots[0]["vehicle"] = {"id": "pony_car", "move": "arrive"}
+        shots[1]["vehicle"] = {"id": "sofa", "move": "pass"}                      # not a vehicle: dropped
+        if len(shots) > 2:
+            shots[2]["vehicle"] = {"id": "pony_car", "move": "fly"}               # unknown move: dropped
+        a = self._assets()
+        story["scenes"][0]["environment"] = a["environments"][0]
+        out = validate_story(story, assets=a)
+        sh = out["scenes"][0]["shots"]
+        self.assertEqual(sh[0]["vehicle"], {"id": "pony_car", "move": "arrive"})
+        self.assertNotIn("vehicle", sh[1])
+        if len(sh) > 2:
+            self.assertNotIn("vehicle", sh[2])
+        self.assertIn("pony_car", out["scenes"][0]["props"])                     # the car is on the set
+
+    def test_writer_is_told_about_vehicles(self):
+        import groq_story
+        system = groq_story._messages("comedy", 60, {}, [], None, pool=None, assets=self._assets())[0]["content"]
+        self.assertIn("Vehicles (these props can drive): pony_car", system)
+        self.assertIn('"move": "arrive"', system)
+
+    def test_library_lists_vehicles(self):
+        import library
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "private_assets/Props/pony_car/pony_car.blend"
+            f.parent.mkdir(parents=True); f.write_bytes(b"x")
+            data = {"props": {"pony_car": {"file": "private_assets/Props/pony_car/pony_car.blend", "vehicle": True,
+                                           "wheel_radius": 0.21, "built_height": 1.34, "height_m": 1.4}},
+                    "backgrounds": {}}
+            a = library.story_assets(td, data)
+            self.assertEqual(a["vehicles"], ["pony_car"])
+            self.assertEqual(a["objects"], library.BUILT_IN_OBJECTS)                  # far too big to carry
+
+
+class TestVehicleSprings(unittest.TestCase):
+    def test_body_pitch_is_smooth_and_settles(self):
+        import vehicle_motion as vm
+        segs = vm.plan_segments([(2.0, 6.0, "arrive")], park_x=-1.5)
+        stop = segs[0][1]
+        ps = [vm.body_pitch(f / 30, segs, -1.5) for f in range(0, 30 * 12)]
+        self.assertLess(max(abs(b - a) for a, b in zip(ps, ps[1:])), 0.01)       # no pops between frames
+        self.assertGreater(max(ps[int(2.5 * 30):int(stop * 30)]), 0.01)          # nose dips while braking
+        self.assertLess(abs(ps[-1]), 0.002)                                      # settled when parked

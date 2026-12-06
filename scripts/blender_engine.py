@@ -25,6 +25,7 @@ from face_motion import face_plans
 
 import cast as series_cast
 import library
+import vehicle_motion
 LIB = library.load()
 
 def cast_spec(cid: str) -> dict:
@@ -726,39 +727,122 @@ def _floor_ok(x, y, half_x, half_y, height):
     return True
 
 
+VEHICLES = {}      # prop id -> {"root", "body", "wheels", "park_x", "radius", "path_clear"}
+
+
+def _path_clear(y, half_y, height):
+    """Nothing standing in the vehicle's driving row from off-screen left to off-screen right."""
+    dg = bpy.context.evaluated_depsgraph_get(); sc = bpy.context.scene
+    x0, x1 = vehicle_motion.OFF_LEFT - 3, vehicle_motion.OFF_RIGHT + 3
+    for dy in (-0.8 * half_y, 0.0, 0.8 * half_y):
+        for z in (0.25 * height, 0.7 * height):
+            hit, *_ = sc.ray_cast(dg, Vector((x0, y + dy, z)), Vector((1, 0, 0)), distance=x1 - x0)
+            if hit:
+                return False
+    return True
+
+
+def _make_vehicle(pid, o, entry, k):
+    """Root empty (position, heading, real size) carrying the body and the wheels side by side, so
+    the body can rock on its springs while the wheels stay on the road."""
+    root = empty(f"lib_vehicle_{pid}")
+    root.scale = (k, k, k)
+    wheels = [c for c in o.children if "_wheel_" in c.name]
+    o.scale = (1, 1, 1); o.parent = root
+    for w in wheels:
+        loc = w.location.copy()
+        w.parent = root; w.matrix_parent_inverse.identity(); w.location = loc
+    radius = float(entry.get("wheel_radius") or 0.3)
+    return root, wheels, radius
+
+
 def place_set_props(prop_ids, skip=None):
-    """Dress the set with library props behind the walking lane (characters walk at y < 1.5)."""
+    """Dress the set with library props behind the walking lane (characters walk at y < 1.5).
+    Vehicles go first, turned to drive along +x, in a row of their own that they can drive along."""
     xs = [-5.8, -2.9, 0.2, 3.0, -7.6, 5.2, -1.4, 1.6]
     placed = []
     taken = []
     bpy.context.view_layer.update()
-    for n, pid in enumerate([p for p in prop_ids if p in LIB["props"] and p != skip][:4]):
+    ids = [p for p in prop_ids if p in LIB["props"] and p != skip]
+    ids = sorted(ids, key=lambda p: not library.is_vehicle(LIB["props"][p]))[:4]
+    for n, pid in enumerate(ids):
         try:
             o, entry = load_library_prop(pid, f"lib_set_{pid}_{n}")
         except Exception as exc:
             print(f"[engine] prop {pid} skipped: {exc}"); continue
         size = entry.get("built_size") or [0.5, 0.5, entry.get("built_height", 0.5)]
         k = library.prop_scale(entry)
+        vehicle = library.is_vehicle(entry) and pid not in VEHICLES
         hx, hy, h = size[0] * k / 2, size[1] * k / 2, size[2] * k
-        o.location = (0, 0, -100); bpy.context.view_layer.update()      # out of its own way
-        spot = None
-        for x in xs:
+        node = o
+        if vehicle:
+            node, wheels, radius = _make_vehicle(pid, o, entry, k)
+            hx, hy = hy, hx                                          # turned 90 degrees: length along x
+            node.rotation_euler = (0, 0, math.pi / 2)                # front (-y) now faces +x
+        node.location = (0, 0, -100); bpy.context.view_layer.update()   # out of its own way
+        spot, clear = None, False
+        for x in ([-1.5, 0.6, -3.6, 2.4, -5.4] if vehicle else xs):
             for y in [2.15 + hy + 0.25 * i for i in range(12)]:
                 if any(abs(x - tx) < hx + thx + 0.3 and abs(y - ty) < hy + thy + 0.3 for tx, ty, thx, thy in taken):
                     continue
                 if _floor_ok(x, y, hx, hy, h):
-                    spot = (x, y); break
-            if spot:
+                    if vehicle and not _path_clear(y, hy, h):
+                        spot = spot or (x, y)         # parked here if no row is clear to drive along
+                        continue
+                    spot, clear = (x, y), True; break
+            if clear or (spot and not vehicle):
                 break
         if spot is None:
             print(f"[engine] no free floor for prop {pid}: left out")
-            bpy.data.objects.remove(o, do_unlink=True); continue
-        o.location = (spot[0], spot[1], 0.0)
-        o.rotation_euler = (0, 0, 0.35 * ((n % 3) - 1))
-        taken.append((spot[0], spot[1], hx, hy))
-        placed.append(o)
+            for c in [node, *node.children_recursive]:
+                bpy.data.objects.remove(c, do_unlink=True)
+            continue
+        node.location = (spot[0], spot[1], 0.0)
+        if vehicle:
+            taken.append((0.0, spot[1], 60.0, hy))           # the whole row is its road
+            VEHICLES[pid] = {"root": node, "body": o, "wheels": wheels, "park_x": spot[0],
+                             "radius": radius, "path_clear": clear}
+            print(f"[engine] vehicle {pid}: parked at x {spot[0]:.1f}, y {spot[1]:.2f}; "
+                  f"{len(wheels)} wheels; road {'clear' if clear else 'blocked: it stays parked'}")
+        else:
+            node.rotation_euler = (0, 0, 0.35 * ((n % 3) - 1))
+            taken.append((spot[0], spot[1], hx, hy))
+        placed.append(node)
         bpy.context.view_layer.update()
     return placed
+
+
+def animate_vehicles(shots, frames):
+    """Drive each vehicle through its shot moves: eased position, wheels rolled by the distance
+    travelled, body squat / nose dip from the acceleration and a little road bounce."""
+    for pid, v in VEHICLES.items():
+        moves = [(float(s["start"]), float(s["end"]), s["vehicle"]["move"]) for s in shots
+                 if (s.get("vehicle") or {}).get("id") == pid]
+        if not moves:
+            continue
+        if not v["path_clear"]:
+            print(f"[engine] vehicle {pid}: road blocked by the set, it stays parked"); continue
+        segs = vehicle_motion.plan_segments(moves, v["park_x"])
+        if not segs:
+            continue
+        root, body, wheels = v["root"], v["body"], v["wheels"]
+        k = root.scale[0]; r_world = max(0.05, v["radius"] * k)
+        parts = [root, body, *wheels]
+        for f in frames:
+            st = vehicle_motion.state_at((f - 1) / FPS, segs, v["park_x"])
+            root.location.x = st["x"]; root.keyframe_insert("location", index=0, frame=f)
+            for w in wheels:
+                w.rotation_euler.x = st["distance"] / r_world          # rolls exactly as far as it drives
+                w.keyframe_insert("rotation_euler", index=0, frame=f)
+            moving = min(1.0, abs(st["speed"]) / 3.0)
+            body.rotation_euler.x = vehicle_motion.body_pitch((f - 1) / FPS, segs, v["park_x"])  # springs
+            body.location.z = 0.012 * moving * math.sin(f * 0.9) / k  # small road bounce
+            body.keyframe_insert("rotation_euler", index=0, frame=f)
+            body.keyframe_insert("location", index=2, frame=f)
+            for o in parts:
+                o.hide_render = not st["visible"]
+                o.keyframe_insert("hide_render", frame=f)
+        print(f"[engine] vehicle {pid}: {', '.join(m for *_t, m in [(a, b, mv) for a, b, _x0, _x1, mv in segs])}")
 
 
 def build_prop(prop_name, gold):
@@ -1099,6 +1183,7 @@ def main():
     bake_frames = sorted(f for f in bake_frames if 1 <= f <= end_frame + 2)
     for cid, ch in chars.items():
         bake_motion(ch, motions[cid], bake_frames)
+    animate_vehicles(shots, bake_frames)
     bake_camera(cam, target, cam_data, shots, motions, bake_frames, args.width, args.height)
     if args.debug_camera:
         v = [float(x) for x in args.debug_camera.split(",")]

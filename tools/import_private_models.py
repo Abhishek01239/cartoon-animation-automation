@@ -177,6 +177,9 @@ def build_asset(item: Path, kind: str, aid: str) -> dict:
     if kind == "prop":
         dims = report["checks"].get("dimensions_m", [0, 0, 0])
         entry.update({"built_height": dims[2], "built_size": dims})
+        if report["checks"].get("vehicle"):
+            entry.update({"vehicle": True, "wheels": report["checks"].get("wheels", []),
+                          "wheel_radius": report["checks"].get("wheel_radius")})
     else:
         entry.update({"interior": bool(report["checks"].get("interior")), "size_m": report["checks"].get("size_m")})
     data[group][aid] = entry                  # a re-upload is profiled again from its new look

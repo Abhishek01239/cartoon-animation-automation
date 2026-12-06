@@ -17,6 +17,7 @@ SHOT_TYPES = {"wide_establishing", "tracking_side", "medium_two_shot", "closeup_
 ACTION_TYPES = {"walk", "idle", "talk", "point", "pick_up", "unlock", "wave", "look"}
 import cast as series_cast
 import library
+import vehicle_motion
 CHARACTER_IDS = set(series_cast.ALL_IDS)          # recurring cast only (config/cast.json)
 HUMAN_IDS = set(series_cast.HUMAN_IDS)
 ENVIRONMENTS = {"sunny_park", "schoolyard", "beach", "kitchen", "living_room", "forest"}
@@ -45,6 +46,10 @@ def validate_story(story: dict[str, Any], allowed: set[str] | list[str] | None =
         known_props = set(props_here)
     else:
         envs, objects, known_props = set(assets["environments"]), set(assets["objects"]), set(assets["props"])
+    if assets is None:
+        vehicles = {k for k, v in props_here.items() if library.is_vehicle(v)}
+    else:
+        vehicles = set(assets.get("vehicles", []))
     for field in ("title", "genre", "characters", "scenes", "duration_seconds"):
         _require(field in story, f"story missing {field}")
     _require(story["genre"] in GENRES, f"genre must be one of {sorted(GENRES)}")
@@ -69,6 +74,18 @@ def validate_story(story: dict[str, Any], allowed: set[str] | list[str] | None =
         # set dressing: unknown names are dropped (never fatal), known library props kept
         scene["props"] = [x for x in scene.get("props", []) if isinstance(x, str) and x in known_props]
         _require(scene.get("shots"), "scene needs shots")
+        for shot in scene["shots"]:          # a vehicle move: kept only when it names a vehicle we have
+            v = shot.get("vehicle")
+            if v is None:
+                continue
+            if isinstance(v, str):
+                v = {"id": v, "move": "pass"}
+            if isinstance(v, dict) and v.get("id") in vehicles and v.get("move") in vehicle_motion.MOVES:
+                shot["vehicle"] = {"id": v["id"], "move": v["move"]}
+                if v["id"] not in scene["props"]:
+                    scene["props"].insert(0, v["id"])
+            else:
+                shot.pop("vehicle")
         last_end = 0.0
         for shot in scene["shots"]:
             _require(shot.get("type") in SHOT_TYPES, f"unknown shot type {shot.get('type')}")

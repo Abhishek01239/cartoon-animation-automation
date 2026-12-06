@@ -73,6 +73,12 @@ def _asset_rules(assets: dict) -> str:
     if assets["props"]:
         props = ("Set dressing: each scene may list up to 4 of the channel's own 3D props in its props array "
                  "(ids only): " + notes(assets["props"], assets["prop_notes"]) + ". Build the story around them. ")
+    if assets.get("vehicles"):
+        props += ("Vehicles (these props can drive): " + ", ".join(assets["vehicles"]) + ". To make one move, give a "
+                  "shot \"vehicle\": {\"id\": <vehicle id>, \"move\": \"arrive\" | \"leave\" | \"pass\"} (arrive: drives in "
+                  "and parks behind the characters; leave: drives away; pass: drives past). A vehicle is parked from the "
+                  "start unless its first move is arrive; a parked one can only leave, one that is away can arrive or "
+                  "pass. Characters never ride in it; they react to it, wave at it or walk up to it. ")
     return env, obj, props
 
 
@@ -90,7 +96,7 @@ def _messages(genre: str, duration_seconds: int, catalog: dict, avoid_titles: li
         f"{_cast_rule(pool)}"
         f"{series_cast.prompt_summary(pool)}\n"
         "Schema: {title, genre, duration_seconds, characters:[{id}], "
-        "scenes:[{id, environment, props:[], shots:[{id,type,start,end,actions:[{character,action,from,to,object}]}], "
+        "scenes:[{id, environment, props:[], shots:[{id,type,start,end,actions:[{character,action,from,to,object}],vehicle?}], "
         "dialogue:[{speaker,text,emotion,start}]}]}. List in characters only the ones you cast; ids must be exactly the ids above; the dog never speaks "
         "and only does walk/idle/look. "
         f"Settings: {series_cast.SERIES['settings']} {env_rule}{prop_rule}"

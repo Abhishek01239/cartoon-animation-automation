@@ -8,7 +8,11 @@ Runs inside Blender (the character build, tools/auto_character.py, is separate a
 
 prop:        visible meshes only, clean materials (same rules as characters), logos removed,
              at most 60k triangles, joined into one object "lib_prop_<id>" standing on the floor
-             (z = 0) and centred, every animation/armature pose applied.
+             (z = 0) and centred, every animation/armature pose applied. Ground / shadow planes
+             that came with the model are dropped. A vehicle (round parts standing on the floor in
+             pairs: wheels) keeps each wheel as its own object "lib_prop_<id>_wheel_<fl|fr|rl|rr>"
+             with its pivot on the axle, parented to the body, so the renderer can roll it; the
+             body faces -Y (its front) like every model.
 background:  the whole scene used as the set. Clean materials, at most 300k triangles, lights and
              cameras removed. The floor is found by casting rays, the biggest open floor area
              becomes the stage where characters walk (moved to the engine's stage at x -1.5,
@@ -114,9 +118,135 @@ def unit_fix(meshes, kind):
 
 
 # ---------------------------------------------------------------------------
+def drop_ground_planes(meshes):
+    """Sketchfab-style ground / shadow planes: a flat, almost empty sheet at the bottom that is
+    wider than everything else. They would show as a white square under the prop."""
+    if len(meshes) < 2:
+        return meshes
+    keep = []
+    for o in meshes:
+        others = [m for m in meshes if m is not o]
+        lo, hi = bounds([o]); olo, ohi = bounds(others)
+        flat = (hi.z - lo.z) < 0.01 * max(ohi.z - olo.z, 1e-6)
+        named = any(k in (o.name + " " + " ".join(m.name for m in o.data.materials if m)).lower()
+                    for k in ("ground", "shadow", "floor", "plane", "backdrop"))
+        wide = (hi.x - lo.x) >= 0.9 * (ohi.x - olo.x) and (hi.y - lo.y) >= 0.9 * (ohi.y - olo.y)
+        if flat and lo.z <= olo.z + 0.02 * (ohi.z - olo.z) and len(o.data.polygons) <= 16 and (wide or named):
+            continue
+        keep.append(o)
+    if not keep:
+        return meshes
+    for o in [m for m in meshes if m not in keep]:
+        warn(f"dropped the ground plane '{o.name}' that came with the model")
+        bpy.data.objects.remove(o, do_unlink=True)
+    return keep
+
+
+def _islands(bm):
+    """Loose parts of a bmesh: (faces, min corner, max corner)."""
+    bm.faces.ensure_lookup_table()
+    seen, out = set(), []
+    for f in bm.faces:
+        if f.index in seen:
+            continue
+        stack, comp = [f], []
+        seen.add(f.index)
+        while stack:
+            g = stack.pop(); comp.append(g)
+            for e in g.edges:
+                for h in e.link_faces:
+                    if h.index not in seen:
+                        seen.add(h.index); stack.append(h)
+        pts = [v.co for g in comp for v in g.verts]
+        lo = Vector([min(p[i] for p in pts) for i in range(3)])
+        hi = Vector([max(p[i] for p in pts) for i in range(3)])
+        out.append((comp, lo, hi))
+    return out
+
+
+def find_wheels(obj):
+    """Wheels of a vehicle: round loose parts touching the floor, driving along y, away from the
+    centre line, plus the rims / hubs inside each. Returns [(name, set(face index), centre, radius)]."""
+    bm = bmesh.new(); bm.from_mesh(obj.data)
+    isl = _islands(bm)
+    lo, hi = bounds([obj]); H = hi.z - lo.z; W = hi.x - lo.x
+    seeds = []
+    for faces, a, b in isl:
+        d = b - a
+        if a.z > lo.z + 0.04 * H or not (0.12 * H <= d.z <= 0.6 * H):
+            continue
+        if abs(d.y - d.z) > 0.2 * d.z or d.x > 0.8 * d.z:          # round seen from the side, not too wide
+            continue
+        if abs((a.x + b.x) / 2) < 0.2 * W:                           # wheels sit at the sides
+            continue
+        seeds.append([a.copy(), b.copy()])
+    wheels = []                                                       # merge the parts of one wheel
+    for a, b in seeds:
+        c = (a + b) / 2
+        for w in wheels:
+            wc = (w[0] + w[1]) / 2
+            if (c.x > 0) == (wc.x > 0) and abs(c.y - wc.y) < 0.3 * (b.z - a.z) and abs(c.z - wc.z) < 0.3 * (b.z - a.z):
+                w[0] = Vector(map(min, w[0], a)); w[1] = Vector(map(max, w[1], b)); break
+        else:
+            wheels.append([a, b])
+    if len(wheels) < 2 or len(wheels) > 8:
+        bm.free(); return []
+    out = []
+    for a, b in wheels:
+        dia = b.z - a.z; tol = 0.06 * dia; side = 1 if a.x + b.x > 0 else -1
+        inner = (min(a.x, b.x) - 0.5 * dia) if side > 0 else (max(a.x, b.x) + 0.5 * dia)
+        faces = set()
+        for fs, ia, ib in isl:                                        # tyre, rim, hub, bolts...
+            inside_yz = ia.y >= a.y - tol and ib.y <= b.y + tol and ia.z >= a.z - tol and ib.z <= b.z + tol
+            inside_x = (ia.x >= inner and ib.x <= b.x + tol) if side > 0 else (ib.x <= inner and ia.x >= a.x - tol)
+            if inside_yz and inside_x:
+                faces |= {f.index for f in fs}
+        c = Vector(((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2))
+        out.append([c, dia / 2, faces])
+    bm.free()
+    ys = sorted(w[0].y for w in out); mid = (ys[0] + ys[-1]) / 2
+    named = []
+    for n, (c, r, faces) in enumerate(sorted(out, key=lambda w: (w[0].y, w[0].x))):
+        if len(out) == 4:      # front is -y; the car's left is +x when it faces -y
+            name = ("f" if c.y < mid else "r") + ("l" if c.x > 0 else "r")
+        else:
+            name = str(n + 1)
+        named.append((name, faces, c, r))
+    return named
+
+
+def split_wheels(cid, obj):
+    """Cut each wheel out of the body into its own object, pivot on the axle, parented to the body."""
+    wheels = find_wheels(obj)
+    if not wheels:
+        return []
+    objs = []
+    for name, faces, c, r in wheels:
+        w = obj.copy(); w.data = obj.data.copy()
+        bpy.context.scene.collection.objects.link(w)
+        bm = bmesh.new(); bm.from_mesh(w.data); bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index not in faces], context="FACES")
+        bm.to_mesh(w.data); bm.free()
+        w.data.transform(Matrix.Translation(-c))
+        w.location = c
+        w.name = w.data.name = f"lib_prop_{cid}_wheel_{name}"
+        objs.append(w)
+    gone = set().union(*(f for _n, f, _c, _r in wheels))
+    bm = bmesh.new(); bm.from_mesh(obj.data); bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index in gone], context="FACES")
+    bm.to_mesh(obj.data); bm.free(); obj.data.update()
+    for w in objs:
+        w.parent = obj                       # body sits at the origin with identity transform
+    radius = sum(r for *_x, r in wheels) / len(wheels)
+    REPORT["checks"].update({"vehicle": True, "wheels": [n for n, *_x in wheels], "wheel_radius": round(radius, 3)})
+    print(f"[auto_asset] vehicle: {len(objs)} wheels ({', '.join(n for n, *_x in wheels)}), radius {radius:.2f} m")
+    return objs
+
+
 def build_prop(cid, meshes, out_dir, tmp):
     ac.MAX_TRIS = 60_000
     ac.REPORT = REPORT
+    meshes = drop_ground_planes(meshes)
     ac.rebuild_materials(meshes, tmp)
     ac.limit_triangles(meshes)
     unit_fix(meshes, "prop")
@@ -134,8 +264,9 @@ def build_prop(cid, meshes, out_dir, tmp):
     dims = [round(hi[i] - lo[i], 3) for i in range(3)]
     obj["built_height"] = dims[2]
     REPORT["checks"].update({"dimensions_m": dims, "triangles": ac.tris_of(obj)})
+    wheels = split_wheels(cid, obj)
     check_sheet_prop(cid, obj, dims, out_dir / f"{cid}_check.png")
-    return [obj]
+    return [obj] + wheels
 
 
 # ---------------------------------------------------------------------------
