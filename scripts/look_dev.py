@@ -24,6 +24,12 @@ SUN_COLOR = (1.0, 0.93, 0.82)
 SKY_ZENITH = (0.08, 0.27, 0.78)
 SKY_HORIZON = (0.56, 0.73, 0.93)
 HAZE = (0.74, 0.83, 0.93)
+# Colour grade (compositor). Override per run with CARTOON_SATURATION / CARTOON_VIBRANCE / CARTOON_CONTRAST.
+import os as _os
+SATURATION = float(_os.environ.get("CARTOON_SATURATION", "1.08"))     # everything
+VIBRANCE = float(_os.environ.get("CARTOON_VIBRANCE", "0.30"))         # extra, for dull colours only
+CONTRAST = float(_os.environ.get("CARTOON_CONTRAST", "6"))
+HAZE_AMOUNT = 0.32
 
 
 def _set(obj, attr, value):
@@ -145,7 +151,7 @@ def build_compositor(scene):
     haze = nt.nodes.new("CompositorNodeMixRGB"); haze.blend_type = "MIX"
     haze.inputs[2].default_value = (*HAZE, 1)
     scale_mist = nt.nodes.new("CompositorNodeMath"); scale_mist.operation = "MULTIPLY"
-    scale_mist.inputs[1].default_value = 0.55
+    scale_mist.inputs[1].default_value = HAZE_AMOUNT     # light haze: far things still keep their colour
     nt.links.new(rl.outputs["Mist"], scale_mist.inputs[0])
     nt.links.new(scale_mist.outputs[0], haze.inputs[0])
     nt.links.new(rl.outputs["Image"], haze.inputs[1])
@@ -153,9 +159,26 @@ def build_compositor(scene):
     cb = nt.nodes.new("CompositorNodeColorBalance"); cb.correction_method = "LIFT_GAMMA_GAIN"
     cb.lift = (0.985, 1.0, 1.03); cb.gamma = (1.0, 1.0, 1.0); cb.gain = (1.04, 1.01, 0.96)
     nt.links.new(haze.outputs[0], cb.inputs["Image"])
-    hs = nt.nodes.new("CompositorNodeHueSat")
-    hs.inputs["Saturation"].default_value = 1.08
-    nt.links.new(cb.outputs[0], hs.inputs["Image"])
+    # punchy kids'-TV colour: more saturation and a touch of contrast
+    bc = nt.nodes.new("CompositorNodeBrightContrast")
+    bc.inputs["Bright"].default_value = 0.0; bc.inputs["Contrast"].default_value = CONTRAST
+    nt.links.new(cb.outputs[0], bc.inputs["Image"])
+    # vibrance: dull colours (pastels, pale skin, a washed-out sky) gain the most saturation,
+    # colours that are already strong barely change, so skin never turns orange
+    base = nt.nodes.new("CompositorNodeHueSat")
+    base.inputs["Saturation"].default_value = SATURATION
+    nt.links.new(bc.outputs[0], base.inputs["Image"])
+    boost = nt.nodes.new("CompositorNodeHueSat")
+    boost.inputs["Saturation"].default_value = SATURATION + VIBRANCE
+    nt.links.new(bc.outputs[0], boost.inputs["Image"])
+    sep = nt.nodes.new("CompositorNodeSeparateColor"); sep.mode = "HSV"
+    nt.links.new(bc.outputs[0], sep.inputs["Image"])
+    dull = nt.nodes.new("CompositorNodeMath"); dull.operation = "SUBTRACT"; dull.use_clamp = True
+    dull.inputs[0].default_value = 1.0
+    nt.links.new(sep.outputs[1], dull.inputs[1])
+    hs = nt.nodes.new("CompositorNodeMixRGB"); hs.blend_type = "MIX"
+    nt.links.new(dull.outputs[0], hs.inputs[0])
+    nt.links.new(base.outputs[0], hs.inputs[1]); nt.links.new(boost.outputs[0], hs.inputs[2])
     # vignette: blurred ellipse mask, darkens the corners ~15%
     mask = nt.nodes.new("CompositorNodeEllipseMask")
     mask.width = 0.95; mask.height = 0.95
