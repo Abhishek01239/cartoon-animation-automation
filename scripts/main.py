@@ -307,10 +307,14 @@ def main() -> int:
         result = combine_and_qc(args, settings, work_dir)
         print(json.dumps({"final_video": result["final_video"], "passed": result["report"]["passed"], "youtube": result.get("youtube")}, indent=2))
         return 0
-    if args.resume and (work_dir / "published.json").exists():
-        # This video is already finished (and uploaded): never finish or upload it twice.
+    # Saved work whose frames were all rendered was finished by the run that rendered the last
+    # frame (it was uploaded, or it failed its checks). Never assemble or upload it a second time.
+    finished = (work_dir / "published.json").exists()
+    if not finished and (work_dir / "render_progress.json").exists():
+        finished = bool(load_json(work_dir / "render_progress.json").get("complete"))
+    if args.resume and finished:
         log("resume", "Saved video is already finished; starting a new story")
-    if (args.resume and not (work_dir / "published.json").exists()
+    if (args.resume and not finished
             and (work_dir / "plan.json").exists() and (work_dir / "audio_timeline.json").exists()):
         log("resume", "Reusing existing plan and audio; rendering only missing frames")
         prepared = {"plan": load_json(work_dir / "plan.json"), "audio_timeline": load_json(work_dir / "audio_timeline.json"),
