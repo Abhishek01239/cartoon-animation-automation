@@ -464,6 +464,140 @@ def lower_tpose_arms(body, cfg):
     return out
 
 
+def _arm_surfaces(body, ad):
+    """Per side, the vertices of the arm below the armpit: the connected surface (pieces split along
+    texture seams joined back by position) that grows from the slices where the arm is clearly
+    apart from the body. A thigh the hand rests on is a different surface, so it is never taken."""
+    import bmesh as _bm
+    vs = body.data.vertices
+    span = max(1e-6, max(abs(v.co.z) for v in vs) + max(abs(v.co.x) for v in vs))
+    q = 1e-4 * span
+    key = [(round(v.co.x / q), round(v.co.y / q), round(v.co.z / q)) for v in vs]
+    parent = {}
+    def find(a):
+        while parent.setdefault(a, a) != a:
+            parent[a] = parent[parent[a]]; a = parent[a]
+        return a
+    out = {}
+    for side, sg in (("L", 1), ("R", -1)):
+        a = ad[side]
+        clear = [(z0, z1, e) for z0, z1, e, *hit in a["edges"] if hit and hit[0]]
+        pit = max(z0 for z0, _z1, _e in clear)          # below the top slice where the arm is still apart
+        parent.clear()
+        for e in body.data.edges:
+            i, j = e.vertices
+            if vs[i].co.z < pit and vs[j].co.z < pit and vs[i].co.x * sg > 0 and vs[j].co.x * sg > 0:
+                ra, rb = find(key[i]), find(key[j])
+                if ra != rb:
+                    parent[ra] = rb
+        seeds = set()
+        for idx, v in enumerate(vs):
+            if v.co.x * sg > 0 and any(z0 <= v.co.z < z1 and abs(v.co.x) > e for z0, z1, e in clear):
+                seeds.add(find(key[idx]))
+        members = set()
+        for idx, v in enumerate(vs):
+            if v.co.z < pit and v.co.x * sg > 0 and find(key[idx]) in seeds:
+                members.add(idx)
+        # a surface fused with the body (one sculpt) would reach the middle: keep the outer part only
+        fused = sum(1 for idx in members if abs(vs[idx].co.x) < 0.5 * abs(a["shoulder"][0])) > 0.15 * max(1, len(members))
+        out[side] = (members, fused, pit)
+        print(f"[import_character] arm {side}: {len(members)} vertices below the armpit"
+              f"{' (fused with the body: split by position)' if fused else ''}; {len(seeds)} seed surfaces")
+    return out
+
+
+def arms_down_weights(body, cfg):
+    """Arms that already hang at the sides (measured by tools/auto_character.py): no reposing, just
+    which vertices are arm, blended into the chest at the shoulder. Same output as lower_tpose_arms."""
+    ad = cfg["arms_down"]
+    surf = _arm_surfaces(body, ad)
+    out = []
+    for idx, v in enumerate(body.data.vertices):
+        x, y, z = v.co
+        side = "L" if x > 0 else "R"
+        a = ad[side]
+        sx, sz = abs(a["shoulder"][0]), a["shoulder"][1]
+        ez, hz = a["elbow"][1], a["hand"][1]
+        r, pit = a["radius"], a["armpit_z"]
+        members, fused, cut = surf[side]
+        w = 0.0
+        if cut <= z < pit:                               # the thin band above the cut: by position
+            edge = next((e for z0, z1, e, *_h in a["edges"] if z0 <= z < z1), None)
+            w = smoothstep(edge - 0.15 * r, edge + 0.15 * r, abs(x)) if edge is not None else 0.0
+        elif z < pit:
+            if idx in members:
+                w = 1.0
+                if fused:                                # one fused sculpt: also split by position
+                    edge = next((e for z0, z1, e, *_h in a["edges"] if z0 <= z < z1), None)
+                    w = smoothstep(edge - 0.15 * r, edge + 0.15 * r, abs(x)) if edge is not None else 0.0
+        elif z <= sz + r:                                # shoulder cap: blend into the chest
+            w = (1 - smoothstep(pit, sz + r, z)) * smoothstep(sx - 1.4 * r, sx - 0.4 * r, abs(x))
+        if w <= 0:
+            out.append(None); continue
+        out.append((w, side, (ez - z) / max(1e-6, sz - hz)))
+    return out
+
+
+def smooth_fused_arms(body, cfg, arm_w, iterations=12):
+    """Where a sculpt fused the hanging arm to the body (inner arm against the side, hand against the
+    hip), faces join arm and body with a hard weight jump and would stretch into strings when the arm
+    lifts. Smooth the arm weight over the mesh (texture-seam splits joined by position): the clear
+    arm core stays 1, the torso core stays 0, the skin between stretches gradually like a real armpit."""
+    ad = cfg["arms_down"]
+    vs = body.data.vertices
+    span = max(1e-6, max(abs(v.co.z) for v in vs) + max(abs(v.co.x) for v in vs))
+    q = 1e-4 * span
+    key = [(round(v.co.x / q), round(v.co.y / q), round(v.co.z / q)) for v in vs]
+    nbr = {}
+    for e in body.data.edges:
+        a, b = key[e.vertices[0]], key[e.vertices[1]]
+        if a != b:
+            nbr.setdefault(a, set()).add(b); nbr.setdefault(b, set()).add(a)
+    w = {}
+    side_of = {}
+    for i, v in enumerate(vs):
+        e = arm_w[i]
+        w[key[i]] = max(w.get(key[i], 0.0), e[0] if e else 0.0)
+        side_of[key[i]] = "L" if v.co.x > 0 else "R"
+    fixed = {}
+    zof = {key[i]: vs[i].co for i in range(len(vs))}
+    for k, co in zof.items():
+        a = ad[side_of[k]]
+        if co.z > a["shoulder"][1] + a["radius"]:
+            fixed[k] = 0.0                                   # above the shoulder: never arm
+            continue
+        edge = next((ee for z0, z1, ee, *_h in a["edges"] if z0 <= co.z < z1), None)
+        if edge is None:
+            continue
+        if abs(co.x) > edge + 0.8 * a["radius"]:
+            fixed[k] = 1.0                                   # clearly arm
+        elif abs(co.x) < edge - 1.5 * a["radius"]:
+            fixed[k] = 0.0                                   # clearly body
+    band = [k for k in w if k not in fixed and k in nbr and (w[k] > 0 or any(w.get(n, 0) > 0 for n in nbr[k]))]
+    for k, val in fixed.items():
+        if k in w:
+            w[k] = val
+    for _ in range(iterations):
+        new = {k: 0.5 * w[k] + 0.5 * sum(w[n] for n in nbr[k]) / len(nbr[k]) for k in band}
+        w.update(new)
+    changed = 0
+    for i, v in enumerate(vs):
+        k = key[i]
+        if k not in band:
+            continue
+        a = ad[side_of[k]]
+        val = w[k]
+        old = arm_w[i]
+        if val <= 1e-3:
+            if old:
+                arm_w[i] = None; changed += 1
+            continue
+        t = (a["elbow"][1] - v.co.z) / max(1e-6, a["shoulder"][1] - a["hand"][1])
+        arm_w[i] = (min(1.0, val), side_of[k], t); changed += 1
+    print(f"[import_character] arms: weights smoothed on {len(band)} skin points where arm and body meet ({changed} changed)")
+    return arm_w
+
+
 def tpose_joints(cfg):
     """Shoulder/elbow/hand joints of the lowered arms, in source coordinates."""
     tp = cfg["tpose"]; ang = math.radians(tp.get("down_deg", 72))
@@ -507,6 +641,9 @@ def build_parts_character(cid, cfg, frame):
     if cfg.get("tpose"):                             # T-pose: lower the arms, they get their own bones
         arm_w = lower_tpose_arms(body, cfg)
         cfg["joints"] = {**cfg["joints"], **tpose_joints(cfg)}
+    elif cfg.get("arms_down"):                       # arms already down at the sides: their own bones
+        arm_w = arms_down_weights(body, cfg)
+        arm_w = smooth_fused_arms(body, cfg, arm_w)
     for o in [body] + keep:                          # into the rig frame
         bm = bmesh.new(); bm.from_mesh(o.data)
         for v in bm.verts:

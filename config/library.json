@@ -1,4 +1,24 @@
 {
-  "props": {},
+  "props": {
+    "pony_car": {
+      "id": "pony_car",
+      "name": "pony car",
+      "file": "private_assets/Props/pony_car/pony_car.blend",
+      "built_height": 1.336,
+      "built_size": [
+        1.437,
+        2.371,
+        1.336
+      ],
+      "vehicle": true,
+      "wheels": [
+        "fl",
+        "fr",
+        "rl",
+        "rr"
+      ],
+      "wheel_radius": 0.206
+    }
+  },
   "backgrounds": {}
 }

@@ -353,6 +353,103 @@ def lower_arms_weighted(meshes, weights, joints, h):
 # ---------------------------------------------------------------------------
 # 4. unrigged models: measure the body from the mesh
 # ---------------------------------------------------------------------------
+def _blobs(sl, c):
+    """Connected blobs of one horizontal slice seen from above (grid cells of size c, 8-neighbours):
+    [(min |x|, max |x|, centre x, n points)]."""
+    cells = {}
+    for p in sl:
+        cells.setdefault((int(p[0] // c), int(p[1] // c)), []).append(p)
+    seen, out = set(), []
+    for k0 in cells:
+        if k0 in seen:
+            continue
+        stack, grp = [k0], []
+        seen.add(k0)
+        while stack:
+            q = stack.pop(); grp += cells[q]
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    nb = (q[0] + dx, q[1] + dy)
+                    if nb in cells and nb not in seen:
+                        seen.add(nb); stack.append(nb)
+        if len(grp) >= 4:
+            xs = [p[0] for p in grp]
+            out.append((min(abs(x) for x in xs) if min(xs) * max(xs) > 0 else 0.0, max(abs(x) for x in xs),
+                        sum(xs) / len(xs), len(grp)))
+    return out
+
+
+def find_hanging_arms(pts, zmin, zmax, h, crotch):
+    """Arms hanging down at the sides: on enough slices, the outermost blob on each side (seen from
+    above) is separate from everything nearer the middle. A short stretch where the hand touches
+    the thigh is bridged. Returns {"L"|"R": joints, armpit, radius, per-slice inner edge} or None.
+    Character faces -Y, +X = its left."""
+    dz = 0.02 * h
+    nz = int((zmax - zmin) / dz) + 1
+    slices = [[] for _ in range(nz)]
+    for p in pts:
+        slices[min(nz - 1, int((p[2] - zmin) / dz))].append(p)
+    found = {}
+    for side, sg in (("L", 1), ("R", -1)):
+        hits = {}
+        for k in range(int(0.08 * h / dz), int(0.85 * h / dz)):
+            blobs = [b for b in _blobs(slices[k], 0.012 * h) if b[2] * sg > 0]
+            if len(blobs) < 2:
+                continue
+            arm = max(blobs, key=lambda b: abs(b[2]))
+            rest = max(b[1] for b in blobs if b is not arm)
+            # beside a real torso / leg (not a crumb of the crotch), clearly apart from it
+            if rest >= 0.05 * h and arm[0] > rest + 0.005 * h and arm[1] - arm[0] < 0.15 * h and abs(arm[2]) < 0.35 * h:
+                hits[k] = (arm, (arm[0] + rest) / 2)
+        if len(hits) < 4:
+            return None
+        groups, cur = [], []                            # hits with gaps of at most 0.1 h belong together
+        for k in sorted(hits):
+            if cur and k - cur[-1] > 5:
+                groups.append(cur); cur = []
+            cur.append(k)
+        groups.append(cur)
+        # hanging hands end below half the height (ears, horns and hat brims stick out higher up)
+        groups = [g for g in groups if len(g) >= 4 and zmin + g[0] * dz < zmin + 0.5 * h
+                  and zmin + (g[-1] + 1) * dz > crotch]
+        if not groups:
+            return None
+        run = min(groups, key=lambda g: g[0])
+        edges, seen_clear = {}, set()
+        for k in range(run[0], run[-1] + 1):            # inner edge of the arm, bridged where it touches
+            if k in hits:
+                edges[k] = hits[k][1]
+                seen_clear.add(k)
+            else:
+                lo = max(kk for kk in run if kk < k); hi = min(kk for kk in run if kk > k)
+                t = (k - lo) / (hi - lo)
+                edges[k] = hits[lo][1] * (1 - t) + hits[hi][1] * t
+        top = hits[run[-1]][0]
+        r = max(0.015 * h, (top[1] - top[0]) / 2)
+        sx = abs(top[2])
+        armpit = zmin + (run[-1] + 1) * dz
+        sz = armpit + r
+        hz = zmin + run[0] * dz
+        found[side] = {"shoulder": [sg * sx, sz], "elbow": [sg * sx, sz - 0.5 * (sz - hz)],
+                       "hand": [sg * sx, hz + 0.1 * (sz - hz)], "armpit_z": armpit, "radius": r,
+                       "edges": [[zmin + k * dz, zmin + (k + 1) * dz, e, k in seen_clear] for k, e in sorted(edges.items())],
+                       "bottom_z": hz - dz}
+    if abs(found["L"]["armpit_z"] - found["R"]["armpit_z"]) > 0.1 * h:
+        return None                                     # not a matching pair: not arms
+    return found
+
+
+def _slice_size(pts, zmin, h, n=60):
+    """Cross-section size of each horizontal slice (occupied cells of a 2 % grid): thin ears,
+    horns and antennae count for little, a head or a chest for a lot."""
+    dz = h / n; c = 0.02 * h
+    cells = [set() for _ in range(n)]
+    for p in pts:
+        k = min(n - 1, int((p[2] - zmin) / dz))
+        cells[k].add((int(p[0] // c), int(p[1] // c)))
+    return [len(s) for s in cells], dz
+
+
 def measure_body(meshes, h):
     """Joints of an unrigged model from slices of its vertices (character faces -Y, +X = left)."""
     pts = all_points(meshes, max(1, sum(len(o.data.vertices) for o in meshes) // 60000))
@@ -366,6 +463,10 @@ def measure_body(meshes, h):
     if crotch > zmin + 0.62 * h:
         crotch = zmin + 0.45 * h
         warn("could not find the crotch (long coat or dress?); assumed 45% of height")
+    hanging = find_hanging_arms(pts, zmin, zmax, h, crotch)
+    if hanging and tpose:
+        tpose = False                                   # wide ears / horns / a hat, not arms
+        warn("arms hang at the sides: the wide parts at the top are not T-pose arms")
     hip_z = crotch + 0.035 * h
     legs = [p for p in pts if zmin + 0.15 * h < p[2] < crotch - 0.04 * h]
     lx = sorted(abs(p[0]) for p in legs)[len(legs) // 2] if legs else 0.06 * h
@@ -408,14 +509,40 @@ def measure_body(meshes, h):
             if best is None or wdt < best[0]:
                 best = (wdt, 0.5 * (z0 + z1))
     neck_z = best[1] if best and best[1] < zmax - 0.08 * h else zmin + 0.8 * h
+    # A big cartoon head (alien, mascot, chibi) can start below where the search began: then the
+    # "neck" lands inside the head. Find the head (the biggest slice up there) and walk down to
+    # where it ends instead.
+    size, dz = _slice_size(pts, zmin, h)
+    k_of = lambda z: max(0, min(len(size) - 1, int((z - zmin) / dz)))
+    k_head = max(range(k_of(lo_z), k_of(zmax - 0.05 * h) + 1), key=lambda k: size[k], default=None)
+    above = size[k_of(neck_z) + 1:]
+    no_head_above = (zmax - neck_z) < 0.12 * h or not above or max(above) < 1.5 * size[k_of(neck_z)]
+    if k_head is not None and (no_head_above or size[k_of(neck_z)] >= 0.6 * size[k_head]):
+        k = k_head
+        while k > k_of(hip_z + 0.05 * h) and size[k] >= 0.5 * size[k_head]:
+            k -= 1
+        lo_k = max(k_of(hip_z + 0.05 * h), k - int(0.06 * h / dz))
+        k_neck = min(range(lo_k, k + 1), key=lambda kk: (size[kk], -kk))
+        new = zmin + (k_neck + 0.5) * dz
+        if new < neck_z - 0.05 * h:
+            warn(f"big head: neck moved down from {100 * (neck_z - zmin) / h:.0f}% to {100 * (new - zmin) / h:.0f}% of the height")
+            neck_z = new
     j["neck"] = (0, cy, neck_z); j["head_top"] = (0, cy, zmax)
     j["chest"] = (0, cy, 0.5 * (hip_z + neck_z))
+    if hanging and not tp:                            # arms down at the sides get their own bones
+        neck_z = max(neck_z, max(hanging[s]["shoulder"][1] for s in "LR") + 0.02 * h)
+        j["neck"] = (0, cy, neck_z); j["chest"] = (0, cy, 0.5 * (hip_z + neck_z))
+        for s in ("L", "R"):
+            a = hanging[s]
+            for n in ("shoulder", "elbow", "hand"):
+                j[f"{n}.{s}"] = (a[n][0], cy, a[n][1])
+        return j, None, zmin, {**hanging, "arm_y": cy}
     if not tp:
         for s, sg in (("L", 1), ("R", -1)):          # arms stay part of the chest (crossed / sculpted)
             j[f"shoulder.{s}"] = (sg * 0.12 * h, cy, neck_z - 0.06 * h)
             j[f"elbow.{s}"] = (sg * 0.14 * h, cy, neck_z - 0.2 * h)
             j[f"hand.{s}"] = (sg * 0.12 * h, cy, neck_z - 0.3 * h)
-    return j, tp, zmin
+    return j, tp, zmin, None
 
 
 # ---------------------------------------------------------------------------
@@ -938,7 +1065,7 @@ def prune_shape_keys(meshes, face):
 
 
 def build_unrigged(cid, meshes, h, out_dir, tmp, src_path):
-    joints, tp, zmin = measure_body(meshes, h)
+    joints, tp, zmin, hanging = measure_body(meshes, h)
     eyes, jaw = find_face_parts(meshes)
     # hand the multi-part pipeline a clean .blend with just these meshes
     for o in meshes:
@@ -950,7 +1077,7 @@ def build_unrigged(cid, meshes, h, out_dir, tmp, src_path):
     cfg = {"id": cid, "pipeline": "parts", "source": str(parts_blend), "transform":
            {"center_x": 0.0, "center_y": cy, "floor_z": zmin, "scale": LEG / leg},
            "max_subsurf": 1, "max_part_tris": 20000, "skip_objects": ["backup"], "recolor": {},
-           "arms_deform": bool(tp), "joints": {k: list(v) for k, v in joints.items()},
+           "arms_deform": bool(tp or hanging), "joints": {k: list(v) for k, v in joints.items()},
            "face_parts": {"eyes": [o.name for o in eyes], "jaw": [o.name for o in jaw],
                           "jaw_drop": 0.006 * h}}
     if tp:
@@ -958,9 +1085,12 @@ def build_unrigged(cid, meshes, h, out_dir, tmp, src_path):
         for s in ("L", "R"):
             for n in ("shoulder", "elbow", "hand"):
                 cfg["joints"].pop(f"{n}.{s}", None)
+    elif hanging:
+        cfg["arms_down"] = hanging
     else:
         warn("arms are not in a T-pose: they stay fixed to the chest (send a T-pose model for waving arms)")
-    REPORT["checks"]["measured"] = {"tpose": bool(tp), "crotch_z": round(joints["hips"][2] - zmin, 3),
+    REPORT["checks"]["measured"] = {"tpose": bool(tp), "arms_down": bool(hanging),
+                                    "crotch_z": round(joints["hips"][2] - zmin, 3),
                                     "neck_z": round(joints["neck"][2] - zmin, 3)}
     bpy.ops.wm.read_factory_settings(use_empty=True)
     fr = ic.Frame(cfg["transform"])

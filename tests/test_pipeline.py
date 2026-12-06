@@ -591,3 +591,19 @@ class TestVehicleSprings(unittest.TestCase):
         self.assertLess(max(abs(b - a) for a, b in zip(ps, ps[1:])), 0.01)       # no pops between frames
         self.assertGreater(max(ps[int(2.5 * 30):int(stop * 30)]), 0.01)          # nose dips while braking
         self.assertLess(abs(ps[-1]), 0.002)                                      # settled when parked
+
+
+class TestGroqModelChoice(unittest.TestCase):
+    def test_models_come_from_what_the_key_can_use(self):
+        import character_profile as cp
+        old = cp._MODELS
+        try:
+            cp._MODELS = ["openai/gpt-oss-120b", "whisper-large-v3", "meta-llama/llama-4-scout-17b-16e-instruct",
+                          "meta-llama/llama-guard-4-12b"]
+            self.assertEqual(cp.vision_models(), ["meta-llama/llama-4-scout-17b-16e-instruct"])
+            self.assertEqual(cp.text_model(), "openai/gpt-oss-120b")
+            cp._MODELS = ["qwen/qwen3-32b", "openai/gpt-oss-20b"]
+            self.assertEqual(cp.vision_models(), [])
+            self.assertEqual(cp.text_model(), "openai/gpt-oss-20b")     # the configured model is gone: any chat model
+        finally:
+            cp._MODELS = old

@@ -23,8 +23,13 @@ ROOT = Path(__file__).resolve().parent.parent
 CAST_PATH = Path(os.environ.get("CAST_FILE") or ROOT / "config" / "cast.json")
 PRIVATE = Path(os.environ.get("PRIVATE_ASSETS_DIR", ROOT / "private_assets"))
 ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
+MODELS_ENDPOINT = "https://api.groq.com/openai/v1/models"
+# Tried when the account's model list can't be read. Groq retires models often, so the list the
+# key can actually use (GET /models) is read first and vision models are picked from it.
 VISION_MODELS = ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"]
-TEXT_MODEL = "llama-3.3-70b-versatile"
+VISION_HINTS = ("vision", "llama-4", "scout", "maverick", "-vl", "vl-", "llava", "pixtral", "gemma-3")
+NOT_CHAT = ("whisper", "tts", "guard", "playai", "orpheus", "distil", "embed", "safeguard", "compound")
+_MODELS: list[str] | None = None
 VOICES = ["boy", "girl", "girl2", "elder", "narrator", "villain", "monster", "ghost", "animal"]
 PLACEHOLDER_ROLE = "a friend of the family"      # what the build writes when no role was typed
 
@@ -104,6 +109,48 @@ def _prompt(facts: dict, cast: dict) -> str:
     )
 
 
+def available_models() -> list[str] | None:
+    """Model ids this GROQ_API_KEY can use (None when the list can't be read)."""
+    global _MODELS
+    if _MODELS is None:
+        try:
+            import requests
+            r = requests.get(MODELS_ENDPOINT, timeout=30,
+                             headers={"Authorization": f"Bearer {os.environ.get('GROQ_API_KEY', '')}"})
+            r.raise_for_status()
+            _MODELS = sorted(m["id"] for m in r.json().get("data", []) if m.get("active", True))
+            log(f"Groq models for this key: {', '.join(_MODELS)}")
+        except Exception as exc:
+            log(f"could not list Groq models ({exc}); using the built-in names")
+            _MODELS = []
+    return _MODELS or None
+
+
+def vision_models() -> list[str]:
+    """Models that can look at the check sheet: GROQ_VISION_MODEL, else the account's vision models."""
+    own = [os.environ["GROQ_VISION_MODEL"]] if os.environ.get("GROQ_VISION_MODEL") else []
+    have = available_models()
+    if have is None:
+        return own + VISION_MODELS
+    return own + [m for m in have if any(h in m.lower() for h in VISION_HINTS) and not any(x in m.lower() for x in NOT_CHAT)]
+
+
+def text_model() -> str:
+    """The story model (GROQ_MODEL or config/settings.json), or any chat model the key has."""
+    want = os.environ.get("GROQ_MODEL") or ""
+    if not want:
+        try:
+            want = json.loads((ROOT / "config" / "settings.json").read_text(encoding="utf-8")).get("groq", {}).get("model", "")
+        except Exception:
+            want = ""
+    want = want or "openai/gpt-oss-120b"
+    have = available_models()
+    if have is None or want in have:
+        return want
+    chat = [m for m in have if not any(x in m.lower() for x in NOT_CHAT)]
+    return next((m for m in chat if "gpt-oss-120b" in m), next((m for m in chat if "llama" in m or "gpt" in m), chat[0] if chat else want))
+
+
 def _groq(messages: list, model: str) -> dict:
     import requests
     key = os.environ.get("GROQ_API_KEY", "")
@@ -137,7 +184,7 @@ def asset_prompt(kind: str, entry: dict, report: dict) -> str:
 def ask_asset(prompt: str, sheet: Path | None) -> dict:
     url = _image_data_url(sheet) if sheet else None
     if url:
-        for model in VISION_MODELS:
+        for model in vision_models():
             try:
                 out = _groq([{"role": "user", "content": [{"type": "text", "text": prompt},
                                                           {"type": "image_url", "image_url": {"url": url}}]}], model)
@@ -145,7 +192,7 @@ def ask_asset(prompt: str, sheet: Path | None) -> dict:
                 return out
             except Exception as exc:
                 log(f"vision model failed: {exc}")
-    out = _groq([{"role": "user", "content": prompt + "\n(No image: decide from the file name.)"}], TEXT_MODEL)
+    out = _groq([{"role": "user", "content": prompt + "\n(No image: decide from the file name.)"}], text_model())
     out["_from"] = "file name only"
     return out
 
@@ -196,7 +243,7 @@ def ask(facts: dict, sheet: Path | None, cast: dict) -> dict:
     prompt = _prompt(facts, cast)
     url = _image_data_url(sheet) if sheet else None
     if url:
-        for model in VISION_MODELS:
+        for model in vision_models():
             try:
                 out = _groq([{"role": "user", "content": [{"type": "text", "text": prompt},
                                                           {"type": "image_url", "image_url": {"url": url}}]}], model)
@@ -205,7 +252,7 @@ def ask(facts: dict, sheet: Path | None, cast: dict) -> dict:
             except Exception as exc:
                 log(f"vision model failed: {exc}")
     out = _groq([{"role": "user", "content": prompt + "\n(No image available: decide from the facts, "
-                  "especially the uploaded file name.)"}], TEXT_MODEL)
+                  "especially the uploaded file name.)"}], text_model())
     out["_from"] = "structure only"
     return out
 
