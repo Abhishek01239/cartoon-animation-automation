@@ -1,0 +1,47 @@
+name: Check private assets token
+
+# Checks that the ASSETS_TOKEN secret can reach the private assets repo, without rendering
+# or publishing anything. Runs when this file changes, or by hand from the Actions tab.
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: [".github/workflows/check-assets-token.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      ASSETS_REPO: ${{ vars.ASSETS_REPO || format('{0}/cartoon-private-assets', github.repository_owner) }}
+    steps:
+      - name: What the token can see
+        env:
+          T: ${{ secrets.ASSETS_TOKEN }}
+        run: |
+          if [ -z "$T" ]; then echo "::error::ASSETS_TOKEN secret is empty or not set"; exit 1; fi
+          # what kind of token it is (never its value)
+          case "$T" in
+            github_pat_*) echo "token type: fine-grained" ;;
+            ghp_*) echo "token type: classic" ;;
+            *) echo "token type: unknown prefix (is the whole token pasted, with nothing extra?)" ;;
+          esac
+          [ "$T" != "$(printf '%s' "$T" | tr -d ' \n\r\t')" ] && echo "::warning::the secret contains spaces or line breaks"
+          api() { curl -s -D /tmp/h -o /tmp/b -w "%{http_code}" -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" "https://api.github.com/$1"; }
+          code=$(api user)
+          echo "GET /user -> $code (token belongs to: $(python3 -c 'import json;print(json.load(open("/tmp/b")).get("login"))' 2>/dev/null))"
+          grep -i '^github-authentication-token-expiration' /tmp/h || true
+          grep -i '^x-oauth-scopes' /tmp/h || true
+          code=$(api "repos/$ASSETS_REPO")
+          echo "GET repos/$ASSETS_REPO -> $code"
+          if [ "$code" = "200" ]; then
+            python3 -c 'import json;d=json.load(open("/tmp/b"));print("visible; permissions:", d.get("permissions"))'
+            echo "OK: the token can read the private assets repo"
+          else
+            head -c 300 /tmp/b; echo
+            echo "::error::the token cannot see $ASSETS_REPO (HTTP $code)"
+            exit 1
+          fi
+          git ls-remote "https://x-access-token:$T@github.com/$ASSETS_REPO" HEAD && echo "OK: git can fetch it"
