@@ -139,6 +139,7 @@ def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
     (work_dir / "audio_timeline.json").unlink(missing_ok=True)
     shutil.rmtree(work_dir / "frames", ignore_errors=True)
     (work_dir / "render_progress.json").unlink(missing_ok=True)
+    (work_dir / "published.json").unlink(missing_ok=True)
 
     # The story may only cast characters whose 3D models are in the library (the user's assets).
     pool, pool_reason = series_cast.story_pool(str(settings.get("story", {}).get("cast", "models")))
@@ -264,6 +265,8 @@ def combine_and_qc(args, settings, work_dir: Path, prepared: dict | None = None)
         youtube_result = {"status": "skipped"}
         write_json(youtube_result, output_dir / "youtube_upload.json")
     write_report(report, output_dir / "production_report.json", output_dir / "production_report.md")
+    # Marks the saved work as finished, so a later --resume starts a new story instead of redoing this one.
+    write_json({"title": plan.get("title"), "youtube": youtube_result}, work_dir / "published.json")
     return {"final_video": str(final_video), "report": report, "youtube": youtube_result}
 
 def main() -> int:
@@ -304,7 +307,11 @@ def main() -> int:
         result = combine_and_qc(args, settings, work_dir)
         print(json.dumps({"final_video": result["final_video"], "passed": result["report"]["passed"], "youtube": result.get("youtube")}, indent=2))
         return 0
-    if args.resume and (work_dir / "plan.json").exists() and (work_dir / "audio_timeline.json").exists():
+    if args.resume and (work_dir / "published.json").exists():
+        # This video is already finished (and uploaded): never finish or upload it twice.
+        log("resume", "Saved video is already finished; starting a new story")
+    if (args.resume and not (work_dir / "published.json").exists()
+            and (work_dir / "plan.json").exists() and (work_dir / "audio_timeline.json").exists()):
         log("resume", "Reusing existing plan and audio; rendering only missing frames")
         prepared = {"plan": load_json(work_dir / "plan.json"), "audio_timeline": load_json(work_dir / "audio_timeline.json"),
                     "scene_ids": [scene["id"] for scene in load_json(work_dir / "plan.json").get("story", {}).get("scenes", [])]}

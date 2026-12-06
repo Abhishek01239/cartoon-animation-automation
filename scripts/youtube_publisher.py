@@ -265,7 +265,7 @@ def upload_video_resumable(
 def set_thumbnail(video_id: str, thumbnail_path: str | Path, access_token: str, session: Any | None = None) -> dict[str, Any]:
     """Best-effort custom thumbnail; failures never fail the upload."""
     try:
-        http = session or _requests()
+        http = session or requests
         with open(thumbnail_path, "rb") as fh:
             response = http.post(
                 "https://www.googleapis.com/upload/youtube/v3/thumbnails/set",

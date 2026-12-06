@@ -78,8 +78,15 @@ jobs:
           if [ -z "$KEY" ]; then
             # Scheduled/manual start: resume an unfinished video if one is still cached.
             # Finished videos delete their caches, so any cartoon-* cache left is unfinished.
-            LATEST=$(gh api "repos/${{ github.repository }}/actions/caches?key=cartoon-&sort=created_at&direction=desc&per_page=1" \
-                       --jq '.actions_caches[0].key // empty' 2>/dev/null || true)
+            # Caches of videos already uploaded (listed in data/finished_caches.txt) are deleted, never resumed.
+            LATEST=""
+            for C in $(gh api "repos/${{ github.repository }}/actions/caches?key=cartoon-&sort=created_at&direction=desc&per_page=100" \
+                         --jq '.actions_caches[] | "\(.id):\(.key)"' 2>/dev/null || true); do
+              ID="${C%%:*}"; CK="${C#*:}"
+              if grep -qxF "${CK%-*}" data/finished_caches.txt 2>/dev/null; then
+                gh api -X DELETE "repos/${{ github.repository }}/actions/caches/$ID" >/dev/null && echo "deleted finished video's cache $CK"
+              elif [ -z "$LATEST" ]; then LATEST="$CK"; fi
+            done
             if [ -n "$LATEST" ]; then
               KEY="${LATEST%-*}"
               echo "Found unfinished render cache $LATEST; resuming it instead of starting a new story."
@@ -228,7 +235,7 @@ jobs:
           git config user.email "automation@users.noreply.github.com"
           git add data/rl_history.json data/rl_state.json || true
           git commit -m "Update RL analytics learning" || echo "no RL changes"
-          git push || echo "RL commit-back skipped"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep $((i * 5)); done || echo "RL commit-back skipped"
 
       - name: Delete finished video's render cache
         if: steps.pipeline.outputs.exit_code == '0'
