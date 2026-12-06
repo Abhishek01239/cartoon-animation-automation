@@ -518,8 +518,15 @@ def measure_body(meshes, h):
     above = size[k_of(neck_z) + 1:]
     no_head_above = (zmax - neck_z) < 0.12 * h or not above or max(above) < 1.5 * size[k_of(neck_z)]
     if k_head is not None and (no_head_above or size[k_of(neck_z)] >= 0.6 * size[k_head]):
+        # the face juts out in front of the body; long hair hangs behind and must not count
+        depth = [0.0] * len(size)
+        for q in pts:
+            if q[1] < cy:
+                kk = k_of(q[2]); depth[kk] = max(depth[kk], cy - q[1])
+        top_k = k_of(zmax - 0.05 * h)
+        d_head = max(depth[k_head:top_k + 1] or [0.0])
         k = k_head
-        while k > k_of(hip_z + 0.05 * h) and size[k] >= 0.5 * size[k_head]:
+        while k > k_of(hip_z + 0.05 * h) and size[k] >= 0.5 * size[k_head] and depth[k] >= 0.75 * d_head:
             k -= 1
         lo_k = max(k_of(hip_z + 0.05 * h), k - int(0.06 * h / dz))
         k_neck = min(range(lo_k, k + 1), key=lambda kk: (size[kk], -kk))
