@@ -392,6 +392,31 @@ def place_background(meshes, center, ang, scale=1.0):
     transform_all(meshes, m)
 
 
+CEILING_COLOR = []
+CEILING_Z = []                         # height of the room's ceiling (set by dollhouse_cut)                     # colours of the ceiling where it was found
+
+
+def _flat_color(mat):
+    """Base colour of a material (its texture's average when it has one), for a plain fill."""
+    if mat is None or not mat.use_nodes:
+        return (0.86, 0.85, 0.82)
+    b = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if b is None:
+        return (0.86, 0.85, 0.82)
+    lk = b.inputs["Base Color"].links
+    if lk and lk[0].from_node.type == "TEX_IMAGE" and lk[0].from_node.image:
+        img = lk[0].from_node.image
+        try:
+            px = list(img.pixels)
+            n = len(px) // 4
+            step = max(1, n // 4000)
+            cs = [sum(px[i * 4 + k] for i in range(0, n, step)) / len(range(0, n, step)) for k in range(3)]
+            return tuple(cs)
+        except Exception:
+            return (0.86, 0.85, 0.82)
+    return tuple(b.inputs["Base Color"].default_value[:3])
+
+
 def _ceiling_height():
     """Height of the room's ceiling over the stage, or None outdoors.
 
@@ -409,6 +434,10 @@ def _ceiling_height():
             big = obj is not None and min(obj.dimensions.x, obj.dimensions.y) * max(obj.scale) >= 4.0
             if abs(nrm.z) > 0.7 and big and loc.z >= STAGE_CENTER.z + 2.0:   # tables are not ceilings
                 zs.append(loc.z)
+                mat = None
+                if obj.type == "MESH" and obj.material_slots and _i < len(obj.data.polygons):
+                    mat = obj.material_slots[obj.data.polygons[_i].material_index].material
+                CEILING_COLOR.append(_flat_color(mat))
                 break
             o = loc + Vector((0, 0, 0.01))
     if len(zs) < 2:
@@ -427,6 +456,9 @@ def dollhouse_cut(meshes):
     bpy.context.view_layer.update()
     ceiling_z = _ceiling_height()
     REPORT["checks"]["interior"] = ceiling_z is not None
+    if ceiling_z is not None:
+        REPORT["checks"]["ceiling_m"] = round(ceiling_z - STAGE_CENTER.z, 2)
+        CEILING_Z.append(ceiling_z)
     def zone(c):
         in_lane = x0 < c.x < x1 and y0 < c.y < y1 and 0.06 <= c.z < CLEAR_HEIGHT
         in_front = c.y < y0 and -16 < c.x < 12 and 0.06 <= c.z < 12            # camera side
@@ -560,6 +592,43 @@ def backdrop_ground(cid):
     return [lawn, path]
 
 
+def ceiling_fill(cid):
+    """A room keeps a roof: the dollhouse cut takes the real ceiling away (with the walls in
+    front), so a plain ceiling goes back at its height, reaching out over the camera so no sky
+    shows at the top of the picture. It casts no shadow: the sun and the window light still
+    reach the room."""
+    z = CEILING_Z[0]
+    cols = CEILING_COLOR or [(0.86, 0.85, 0.82)]
+    col = tuple(sum(c[k] for c in cols) / len(cols) for k in range(3))
+    bpy.ops.mesh.primitive_plane_add(size=80, location=(STAGE_CENTER.x, STAGE_CENTER.y, z + 0.005))
+    o = bpy.context.active_object; o.name = o.data.name = f"lib_bg_{cid}_ceiling"
+    bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.flip_normals(); bpy.ops.object.mode_set(mode="OBJECT")
+    m = _flat_mat(f"{cid}_ceiling", col, 0.95)
+    # nothing lights a ceiling from below in the render (no bounce light), so it glows softly
+    # with its own colour, as a real ceiling lit by the room does
+    b = m.node_tree.nodes["Principled BSDF"]
+    for name in ("Emission Color", "Emission"):
+        if name in b.inputs:
+            b.inputs[name].default_value = (*col, 1)
+            break
+    if "Emission Strength" in b.inputs:
+        lum = 0.2126 * col[0] + 0.7152 * col[1] + 0.0722 * col[2]
+        b.inputs["Emission Strength"].default_value = min(0.55, 0.3 / max(lum, 0.05))   # white: no blow-out
+    try:
+        m.shadow_method = "NONE"
+    except Exception:
+        pass
+    o.data.materials.append(m)
+    for attr in ("visible_shadow",):
+        try:
+            setattr(o, attr, False)
+        except Exception:
+            pass
+    o["ceiling"] = True
+    REPORT["checks"]["ceiling_colour"] = [round(c, 2) for c in col]
+    return o
+
+
 def build_background(cid, meshes, out_dir, tmp):
     ac.MAX_TRIS = 300_000
     ac.REPORT = REPORT
@@ -593,6 +662,8 @@ def build_background(cid, meshes, out_dir, tmp):
                 for d in ground.data.uv_layers.active.data:
                     d.uv = FLOOR_UV[0]
         meshes.append(ground)
+        if CEILING_Z:
+            meshes.append(ceiling_fill(cid))
     lo, hi = bounds(meshes)
     REPORT["checks"].update({"size_m": [round(hi[i] - lo[i], 1) for i in range(3)],
                              "triangles": sum(ac.tris_of(o) for o in meshes), "objects": len(meshes)})
@@ -683,7 +754,12 @@ def check_sheet_background(cid, out_png):
     # the engine's wide establishing view, a closer view, and a top view of the stage
     _shoot(sc, cam, "wide", (0, -11, 3.4), (c.x * 0.4, 0.3, 1.0), 28, out_png.parent, shots)
     _shoot(sc, cam, "medium", (c.x + 1.6, -4.4, 1.8), (c.x, c.y, 1.1), 28, out_png.parent, shots)
+    roof = [o for o in bpy.context.scene.objects if o.get("ceiling")]
+    for o in roof:
+        o.hide_render = True                  # the top view looks down into the room
     _shoot(sc, cam, "top", (c.x, c.y - 0.01, 22), (c.x, c.y, 0), 24, out_png.parent, shots)
+    for o in roof:
+        o.hide_render = False
     _stitch(shots, out_png)
     for o in ref + extra + [cam]:
         bpy.data.objects.remove(o, do_unlink=True)
