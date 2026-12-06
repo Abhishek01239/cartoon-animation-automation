@@ -756,3 +756,28 @@ class TestSceneChanges(unittest.TestCase):
         self.assertEqual(room["description"], "INDOORS: a cosy room")
         yard = cpf.clean_asset("backgrounds", {"name": "yard", "description": "INDOORS: a yard", "outdoor": True}, {"id": "y"})
         self.assertEqual(yard["description"], "OUTDOORS: a yard")
+
+
+class TestLockedModels(unittest.TestCase):
+    """The models are in the public repo only locked (encrypted), one file per model."""
+
+    def test_every_model_the_cast_and_library_use_is_locked(self):
+        import library
+        root = Path(__file__).resolve().parent.parent
+        index = json.loads((root / "assets" / "encrypted" / "index.json").read_text())
+        wanted = [c["look"]["model"] for c in json.loads((root / "config" / "cast.json").read_text())["characters"]
+                  if c.get("look", {}).get("model")]
+        lib = library.load()
+        wanted += [e["file"] for kind in ("props", "backgrounds") for e in lib[kind].values()]
+        for path in wanted:
+            rel = path.replace("private_assets/", "", 1)
+            self.assertIn(rel, index, f"{rel} has no locked copy: run tools/pack_private_assets.sh")
+            f = root / "assets" / "encrypted" / index[rel]["file"]
+            self.assertTrue(f.is_file(), f)
+            self.assertEqual(f.read_bytes()[:8], b"Salted__", f"{f.name} is not encrypted")
+
+    def test_no_plain_model_file_in_the_public_repo(self):
+        out = subprocess.run(["git", "ls-files"], cwd=Path(__file__).resolve().parent.parent,
+                             capture_output=True, text=True, check=True).stdout.split()
+        bad = [f for f in out if f.lower().endswith((".blend", ".glb", ".gltf", ".fbx", ".blend1"))]
+        self.assertEqual(bad, [])

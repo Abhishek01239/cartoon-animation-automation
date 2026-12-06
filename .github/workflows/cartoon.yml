@@ -42,23 +42,32 @@ jobs:
     timeout-minutes: 355
     env:
       HAS_ASSETS_TOKEN: ${{ secrets.ASSETS_TOKEN != '' }}
+      HAS_ASSETS_KEY: ${{ secrets.ASSETS_KEY != '' }}
       ASSETS_REPO: ${{ vars.ASSETS_REPO || format('{0}/cartoon-private-assets', github.repository_owner) }}
     steps:
       - uses: actions/checkout@v4
 
-      # 3D character models are private: they come from the private assets repo at render
-      # time and are never committed here. Without the secret the built-in cast looks are used.
+      # 3D models are private. They come from the private assets repo (ASSETS_TOKEN) or, when
+      # that is not reachable, from the locked copies in assets/encrypted/ (ASSETS_KEY password).
       - name: Private character models
+        id: private
         if: env.HAS_ASSETS_TOKEN == 'true'
+        continue-on-error: true
         uses: actions/checkout@v4
         with:
           repository: ${{ env.ASSETS_REPO }}
           token: ${{ secrets.ASSETS_TOKEN }}
           path: private_assets
 
+      - name: Unlock the locked models
+        if: env.HAS_ASSETS_KEY == 'true'
+        env:
+          ASSETS_KEY: ${{ secrets.ASSETS_KEY }}
+        run: tools/unpack_private_assets.sh
+
       - name: Note missing private models
-        if: env.HAS_ASSETS_TOKEN != 'true'
-        run: echo "::warning::ASSETS_TOKEN secret not set; characters with private models use their built-in look"
+        if: steps.private.outcome != 'success' && env.HAS_ASSETS_KEY != 'true'
+        run: echo "::warning::no private models (neither ASSETS_TOKEN for the private repo nor ASSETS_KEY for the locked copies works)"
 
       - name: Compute resume cache key
         id: cachekey
@@ -98,7 +107,7 @@ jobs:
       # Models put in the private repo's Inbox are built (characters, props, backgrounds), named
       # from their look and saved before the story is written, so this episode can use them.
       - name: Build new models from the private Inbox
-        if: env.HAS_ASSETS_TOKEN == 'true'
+        if: steps.private.outcome == 'success'
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: |
@@ -111,6 +120,21 @@ jobs:
             export PATH="$HOME/blender-4.0.2-linux-x64:$PATH"
           fi
           tools/sync_private_library.sh
+
+      # New models built from the Inbox are locked into assets/encrypted/ too, so later runs
+      # have them even without the private repo.
+      - name: Keep the locked models up to date
+        if: steps.private.outcome == 'success' && env.HAS_ASSETS_KEY == 'true'
+        env:
+          ASSETS_KEY: ${{ secrets.ASSETS_KEY }}
+        run: |
+          tools/pack_private_assets.sh
+          git config user.name "cartoon-automation"; git config user.email "automation@users.noreply.github.com"
+          git add assets/encrypted
+          if ! git diff --cached --quiet; then
+            git commit -q -m "Locked models: update from the private repo (encrypted)"
+            for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep $((i * 5)); done
+          fi
 
       - name: Build 3D cartoon (resumable)
         id: pipeline

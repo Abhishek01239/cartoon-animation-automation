@@ -1,0 +1,42 @@
+{
+  "Backgrounds/city_loft/city_loft.blend": {
+    "file": "Backgrounds_city_loft.enc",
+    "sha256": "bdaa33b752713de6caa8bec99ae55ef69a0a5a8808eb56c7189a0024c3797847"
+  },
+  "Backgrounds/home_living_room/home_living_room.blend": {
+    "file": "Backgrounds_home_living_room.enc",
+    "sha256": "f3757824d46886fd8c6981ccc74866b7573e9fd5f947f136dba7db6c4b961579"
+  },
+  "Backgrounds/house_street/house_street.blend": {
+    "file": "Backgrounds_house_street.enc",
+    "sha256": "697057a316225ce16620f0d5588e5e6272dcabbbef56752a83403d5600620ddf"
+  },
+  "Backgrounds/mini_office/mini_office.blend": {
+    "file": "Backgrounds_mini_office.enc",
+    "sha256": "c8d2d0508775ad6faf8d8a314efaab7a4cff8ee55d975de441bf2245d558c402"
+  },
+  "Characters/arjun/arjun.blend": {
+    "file": "Characters_arjun.enc",
+    "sha256": "9c0161df1aae0a0959b178bb28a0232543ef5871a873a69b3c988e307b2cef78"
+  },
+  "Characters/max/max.blend": {
+    "file": "Characters_max.enc",
+    "sha256": "a28d13a62f02149815f8ba582250c6201357f1206e71302a1882e035eb5dbabc"
+  },
+  "Characters/meera/meera.blend": {
+    "file": "Characters_meera.enc",
+    "sha256": "0f6b8f44d641e429fa7297a0cc7ea1917b1d8ddb68479a50da436ef0eb236000"
+  },
+  "Characters/nick/nick.blend": {
+    "file": "Characters_nick.enc",
+    "sha256": "a4e4d6c4c16914027a02ce76d704b6c17279c53cacf2953973c6560913311036"
+  },
+  "Characters/rosie/rosie.blend": {
+    "file": "Characters_rosie.enc",
+    "sha256": "d4f73fc80c40627763c534a44fcf8238a30e50f4598bd583e8f1d761f128d327"
+  },
+  "Props/pony_car/pony_car.blend": {
+    "file": "Props_pony_car.enc",
+    "sha256": "59bed164f09bad8a39d647645283fc507df75a2b77bc56346a0933eea52deb58"
+  }
+}
