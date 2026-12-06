@@ -255,6 +255,15 @@
       "source": "Colorful 3D Animation Asset Catalog (user-supplied)",
       "file": "assets/references/Colorful_3D_Animation_Asset_Catalog.png",
       "licence": "user-supplied reference; 3D conversion pending"
+    },
+    {
+      "id": "char_rosie",
+      "kind": "character",
+      "character_id": "rosie",
+      "status": "READY_FOR_BLENDER",
+      "source": "uploaded model sweet_figurine.glb (auto-imported: measured rig, painted face)",
+      "file": "private_assets/Characters/rosie/rosie.blend",
+      "licence": "supplied by the channel owner"
     }
   ]
 }

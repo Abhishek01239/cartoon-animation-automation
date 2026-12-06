@@ -366,7 +366,15 @@ def load_model_character(cid: str, spec: dict, path: str):
     elif arm.get("face_kind") == "none":
         face = {"kind": "none"}
     else:
-        face = {"kind": "shader", "nodes": body.data.materials[0].node_tree.nodes}
+        # painted faces: every material of this character with face controls (body skin, and
+        # the eyelid shells tools/painted_face.py adds to single-mesh models)
+        trees = []
+        for o in dst.objects:
+            if o is not None and o.type == "MESH":
+                for m in o.data.materials:
+                    if m and m.use_nodes and "blink" in m.node_tree.nodes and m.node_tree.nodes not in trees:
+                        trees.append(m.node_tree.nodes)
+        face = {"kind": "shader", "nodes": trees or [body.data.materials[0].node_tree.nodes]}
     hands = {s: bpy.data.objects.get(f"{cid}_hand.{s}") for s in ("L", "R")}
     return {"arm": arm, "face": face, "hands": hands, "head_mesh": body, "scale": scale, "targets": targets}
 

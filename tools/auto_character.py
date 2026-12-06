@@ -872,6 +872,8 @@ def render_check(cid, arm, out_png: Path, face):
     # close-up of the face: eyes shut + mouth open must be visible
     head = arm.matrix_world @ arm.data.bones["head"].head_local
     tgt = head + Vector((0, 0, 0.12 * hgt)); hgt_c = hgt
+    if face.get("center"):                         # painted face: frame the eyes and mouth
+        tgt = Vector(face["center"]); hgt_c = face["eye_sep"] * 2.8 / 0.75
     for b in pb:
         b.rotation_euler = (0, 0, 0)
     set_face(face, {"blink": 1.0, "jaw": 0.8, "smile": 0.6})
@@ -918,6 +920,12 @@ def set_face(face, vals):
             for on, kn in lst:
                 kb = bpy.data.objects[on].data.shape_keys.key_blocks[kn]
                 kb.value = v
+    elif face["kind"] == "shader":
+        v = {"blink": vals.get("blink", 0), "mouth_open": vals.get("jaw", 0)}
+        for nodes in face["nodes"]:
+            for k, x in v.items():
+                if k in nodes:
+                    nodes[k].outputs[0].default_value = x
     elif face["kind"] == "parts":
         for o, base, axis in face["eyes"]:
             s = list(base); s[axis] = base[axis] * (1 - 0.9 * vals.get("blink", 0)); o.scale = s
@@ -1196,11 +1204,48 @@ def main():
         else:
             REPORT["face"] = "none"; arm["face_kind"] = "none"
             face = {"kind": "none"}
+    if REPORT["face"] == "none":
+        face = painted_face_or_none(cid, arm, meshes) or face
     joints_rig = {k: fr.p(*v) for k, v in js.items()}
     finalize(cid, arm, [o for o in meshes if o.name in bpy.data.objects], js, fr, out_dir, face)
     validate(arm, [o for o in meshes if o.name in bpy.data.objects], joints_rig)
     (out_dir / f"{cid}_report.json").write_text(json.dumps(REPORT, indent=2, default=str))
     print("AUTO_CHARACTER_REPORT " + json.dumps(REPORT, default=str))
+
+
+def painted_face_or_none(cid, arm, meshes):
+    """Single-mesh models with the face painted in the texture: add blinking lids and a talking
+    mouth to the material (tools/painted_face.py)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import painted_face
+    live = [o for o in meshes if o.name in bpy.data.objects]
+    body = bpy.data.objects.get(f"{cid}_body") or max(live, key=lambda o: len(o.data.vertices))
+    head_z = (arm.matrix_world @ arm.data.bones["head"].head_local).z
+    top = max(v.co.z for v in body.data.vertices)
+    try:
+        info = painted_face.find_painted_face(body, head_z, top)
+    except Exception as e:                       # never lose the build over the face
+        warn(f"painted face: could not read the texture ({e})")
+        return None
+    if not info:
+        return None
+    mats = painted_face.add_painted_face(body, info)
+    if not mats:
+        return None
+    lids = painted_face.add_lid_shells(body, info)
+    if lids is not None:
+        meshes.append(lids); mats.append(lids.data.materials[0].name)
+    arm["face_kind"] = "shader"; arm["face_material"] = mats[0]; arm["face_materials"] = mats
+    arm["face_center"] = [info["front_x"], 0.0, sum(e["z"] for e in info["eyes"]) / 2 - 0.3 * info["eye_sep"]]
+    REPORT["face"] = "painted"
+    REPORT["checks"]["painted_face"] = {
+        "eyes": [[round(e["y"], 3), round(e["z"], 3), round(e["ry"], 3), round(e["rz"], 3)] for e in info["eyes"]],
+        "mouth": [round(info["mouth"]["y"], 3), round(info["mouth"]["z"], 3), round(info["mouth"]["hw"], 3)],
+        "mouth_found_in_texture": info["mouth"]["found"]}
+    if not info["mouth"]["found"]:
+        warn("painted face: no clear mouth line in the texture; the talking mouth is placed by proportion")
+    return {"kind": "shader", "nodes": [bpy.data.materials[m].node_tree.nodes for m in mats],
+            "center": arm["face_center"], "eye_sep": info["eye_sep"]}
 
 
 def _parts_face_for_check(arm):

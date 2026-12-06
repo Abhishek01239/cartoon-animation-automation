@@ -6,5 +6,59 @@
     "tone": "Warm, funny, kind; small everyday adventures with a clear payoff. No violence, no scary content, no brand names, no regional slang that only one country would understand.",
     "settings": "Suburban backyard and park, school playground, family kitchen and living room, beach. Universal places familiar in all four countries."
   },
-  "characters": []
+  "characters": [
+    {
+      "id": "rosie",
+      "name": "Rosie",
+      "age": 6,
+      "role": "main character",
+      "personality": "Cheerful little explorer in her yellow beanie with a pink flower; notices tiny things everyone else misses (ladybugs, cloud shapes, shiny pebbles) and asks lots of 'why?' questions. Kind and generous, but sometimes rushes ahead and learns to slow down and be patient.",
+      "voice": "girl",
+      "start": [
+        -4.0,
+        0.9
+      ],
+      "look": {
+        "height": 1.15,
+        "skin": [
+          0.93,
+          0.7,
+          0.55
+        ],
+        "hair": [
+          0.3,
+          0.17,
+          0.09
+        ],
+        "hair_style": "long",
+        "top": [
+          0.55,
+          0.78,
+          0.3
+        ],
+        "bottom": [
+          0.95,
+          0.5,
+          0.15
+        ],
+        "shoes": [
+          0.95,
+          0.45,
+          0.45
+        ],
+        "eyes": [
+          0.3,
+          0.18,
+          0.08
+        ],
+        "accessories": [
+          "beanie",
+          "flower"
+        ],
+        "model": "private_assets/Characters/rosie/rosie.blend",
+        "rig_height": 3.772
+      },
+      "looks": "a little girl with big brown eyes, long wavy brown hair, a yellow knitted beanie with a pink flower, a green T-shirt, orange cargo shorts, a bead necklace and pink sneakers"
+    }
+  ]
 }

@@ -67,6 +67,7 @@ def prompt_summary(ids: list[str] | set[str] | None = None) -> str:
     """Cast description for the story writer (only `ids` when given)."""
     keep = set(ids) if ids is not None else ALL_IDS
     lines = [f"- {c['id']}: {c['name']} (age {c['age']}, {c['role']}). {c['personality']}"
+             + (f" Looks: {c['looks']}." if c.get("looks") else "")
              for c in CAST["characters"] if c["id"] in keep]
     if PET and PET["id"] in keep:
         lines.append(f"- {PET['id']}: {PET['name']}, {PET['role']}. {PET['personality']}")

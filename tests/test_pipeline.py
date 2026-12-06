@@ -328,20 +328,30 @@ class TestAssetCast(unittest.TestCase):
             self.assertEqual(pool, [cid])
             self.assertEqual(set(cast.story_pool("all", td)[0]), cast.ALL_IDS)
 
-    def test_real_cast_starts_empty_and_says_so(self):
-        """config/cast.json holds no built-in characters: only uploaded models become the cast."""
+    def test_real_cast_is_only_uploaded_models(self):
+        """config/cast.json holds no built-in characters: every one comes from an uploaded model,
+        kept in the private repo (only the metadata is public)."""
         real = json.loads((ROOT / "config" / "cast.json").read_text(encoding="utf-8"))
-        self.assertEqual(real["characters"], [])
         self.assertNotIn("pet", real)
-        code = ("import os, sys; os.environ['CAST_FILE'] = sys.argv[1]; sys.path.insert(0, 'scripts'); "
-                "import cast; print(cast.story_pool('models')); print(sorted(cast.ALL_IDS))")
-        out = subprocess.run([sys.executable, "-c", code, str(ROOT / "config" / "cast.json")], cwd=ROOT,
-                             capture_output=True, text=True, check=True).stdout
+        for c in real["characters"]:
+            self.assertTrue(c["look"]["model"].startswith("private_assets/Characters/"), c["id"])
+        reg = json.loads((ROOT / "assets" / "metadata" / "registry.json").read_text(encoding="utf-8"))
+        for a in reg["assets"]:
+            if a.get("kind") == "character":
+                self.assertTrue(a["file"].startswith("private_assets/"), a["id"])
+
+    def test_empty_cast_says_upload_a_model(self):
+        with tempfile.TemporaryDirectory() as d:
+            empty = Path(d) / "cast.json"
+            real = json.loads((ROOT / "config" / "cast.json").read_text(encoding="utf-8"))
+            real["characters"] = []
+            empty.write_text(json.dumps(real))
+            code = ("import os, sys; os.environ['CAST_FILE'] = sys.argv[1]; sys.path.insert(0, 'scripts'); "
+                    "import cast; print(cast.story_pool('models')); print(sorted(cast.ALL_IDS))")
+            out = subprocess.run([sys.executable, "-c", code, str(empty)], cwd=ROOT,
+                                 capture_output=True, text=True, check=True).stdout
         self.assertIn("no characters yet", out)
         self.assertIn("[]", out.splitlines()[-1])
-        reg = scan_library(ROOT / "assets" / "metadata" / "registry.json")
-        self.assertEqual(reg["characters"], [])
-        self.assertTrue(any("Inbox/Characters" in e for e in reg["errors"]))
 
     def test_writer_sees_only_the_pool(self):
         import cast, groq_story
@@ -607,3 +617,56 @@ class TestGroqModelChoice(unittest.TestCase):
             self.assertEqual(cp.text_model(), "openai/gpt-oss-20b")     # the configured model is gone: any chat model
         finally:
             cp._MODELS = old
+
+
+class TestPaintedFace(unittest.TestCase):
+    """Painted-face detection (tools/painted_face.detect) on a synthetic front view."""
+
+    def _face(self, mouth=True):
+        import numpy as np
+        G = 220
+        ys = np.linspace(-1, 1, G); zs = np.linspace(0, 2, G)
+        Y, Z = np.meshgrid(ys, zs)
+        rgb = np.full((G, G, 3), np.nan); depth = np.full((G, G), np.nan)
+        head = Y ** 2 + (Z - 1.0) ** 2 < 0.9 ** 2
+        rgb[head] = (0.25, 0.14, 0.08)                         # dark hair all round
+        depth[head] = 0.5 - 0.3 * (Y[head] ** 2)
+        face = (Y / 0.7) ** 2 + ((Z - 0.95) / 0.75) ** 2 < 1
+        rgb[face] = (0.85, 0.62, 0.48); depth[face] = 0.8 - 0.2 * (Y[face] ** 2)
+        for ey in (-0.3, 0.3):
+            white = ((Y - ey) / 0.16) ** 2 + ((Z - 1.15) / 0.11) ** 2 < 1
+            rgb[white] = (0.95, 0.95, 0.95)
+            iris = (Y - ey) ** 2 + (Z - 1.14) ** 2 < 0.085 ** 2
+            rgb[iris] = (0.08, 0.04, 0.02)
+        if mouth:
+            line = (np.abs(Y) < 0.13) & (np.abs(Z - (0.72 + 0.4 * Y ** 2)) < 0.012)
+            rgb[line] = (0.55, 0.25, 0.22)
+        return rgb, depth, ys, zs
+
+    def test_finds_eyes_and_mouth(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+        import painted_face as pf
+        info = pf.detect(*self._face())
+        self.assertIsNotNone(info)
+        (l, r) = info["eyes"]
+        self.assertAlmostEqual(l["y"], -0.3, delta=0.04); self.assertAlmostEqual(r["y"], 0.3, delta=0.04)
+        self.assertAlmostEqual(l["z"], 1.15, delta=0.04)
+        self.assertAlmostEqual(l["ry"], 0.16, delta=0.04)          # grown out to the eye white
+        self.assertTrue(info["mouth"]["found"])
+        self.assertAlmostEqual(info["mouth"]["z"], 0.72, delta=0.04)
+        self.assertAlmostEqual(info["mouth"]["y"], 0.0, delta=0.04)
+
+    def test_no_painted_mouth_falls_back_to_proportion(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+        import painted_face as pf
+        info = pf.detect(*self._face(mouth=False))
+        self.assertFalse(info["mouth"]["found"])
+        self.assertLess(info["mouth"]["z"], 1.0)
+
+    def test_blank_head_has_no_face(self):
+        import numpy as np
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+        import painted_face as pf
+        rgb, depth, ys, zs = self._face(mouth=False)
+        rgb[~np.isnan(depth)] = (0.85, 0.62, 0.48)
+        self.assertIsNone(pf.detect(rgb, depth, ys, zs))

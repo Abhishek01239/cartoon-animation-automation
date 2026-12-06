@@ -220,7 +220,7 @@ def lip_sync(face, lines):
 
 def _bake_shader_face(face, plan, frames):
     """Faces painted in the skin shader (imported models): key its control values."""
-    nodes = face["nodes"]
+    trees = face["nodes"] if isinstance(face["nodes"], (list, tuple)) else [face["nodes"]]
     for f in frames:
         c = plan.sample((f - 1) / FPS)
         vals = {
@@ -231,11 +231,12 @@ def _bake_shader_face(face, plan, frames):
             "mouth_wide": c["mouth_width"],
             "brow": c["brow_raise"] * 0.25,
         }
-        for name, v in vals.items():
-            node = nodes.get(name)
-            if node is not None:
-                node.outputs[0].default_value = v
-                node.outputs[0].keyframe_insert("default_value", frame=f)
+        for nodes in trees:
+            for name, v in vals.items():
+                node = nodes.get(name)
+                if node is not None:
+                    node.outputs[0].default_value = v
+                    node.outputs[0].keyframe_insert("default_value", frame=f)
 
 
 def _bake_parts_face(face, plan, frames):
