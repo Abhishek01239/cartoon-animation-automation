@@ -23,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     env:
+      HAS_ASSETS_TOKEN: ${{ secrets.ASSETS_TOKEN != '' }}
+      HAS_ASSETS_KEY: ${{ secrets.ASSETS_KEY != '' }}
       ASSETS_REPO: ${{ vars.ASSETS_REPO || format('{0}/cartoon-private-assets', github.repository_owner) }}
     steps:
       - name: Check out project
@@ -30,7 +32,7 @@ jobs:
 
       - name: Check out private 3D models
         id: private
-        if: ${{ secrets.ASSETS_TOKEN != '' }}
+        if: env.HAS_ASSETS_TOKEN == 'true'
         continue-on-error: true
         uses: actions/checkout@v4
         with:
@@ -39,7 +41,7 @@ jobs:
           path: private_assets
 
       - name: Unlock encrypted 3D models
-        if: ${{ secrets.ASSETS_KEY != '' }}
+        if: env.HAS_ASSETS_KEY == 'true'
         env:
           ASSETS_KEY: ${{ secrets.ASSETS_KEY }}
         run: tools/unpack_private_assets.sh
