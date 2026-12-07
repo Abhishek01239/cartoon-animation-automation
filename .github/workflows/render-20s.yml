@@ -1,0 +1,106 @@
+name: Render 20-second 3D Cartoon
+
+on:
+  workflow_dispatch:
+    inputs:
+      genre:
+        description: "Cartoon story genre"
+        required: true
+        type: choice
+        options:
+          - adventure
+          - comedy
+          - mystery
+          - fantasy
+          - educational
+        default: adventure
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      ASSETS_REPO: ${{ vars.ASSETS_REPO || format('{0}/cartoon-private-assets', github.repository_owner) }}
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
+
+      - name: Check out private 3D models
+        id: private
+        if: ${{ secrets.ASSETS_TOKEN != '' }}
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.ASSETS_REPO }}
+          token: ${{ secrets.ASSETS_TOKEN }}
+          path: private_assets
+
+      - name: Unlock encrypted 3D models
+        if: ${{ secrets.ASSETS_KEY != '' }}
+        env:
+          ASSETS_KEY: ${{ secrets.ASSETS_KEY }}
+        run: tools/unpack_private_assets.sh
+
+      - name: Sync private model library
+        if: steps.private.outcome == 'success'
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: tools/sync_private_library.sh
+
+      - name: Install Blender, FFmpeg and Python dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y blender ffmpeg xvfb unar libegl1 libgl1 libglx-mesa0 libgl1-mesa-dri python3-numpy python3-requests
+          grep -vE '^\s*(#|$)' requirements.txt | while read -r PKG; do
+            python3 -m pip install --quiet "$PKG" || python3 -m pip install --quiet --break-system-packages "$PKG" || true
+          done
+
+      - name: Configure render-only mode
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("config/settings.json")
+          data = json.loads(p.read_text())
+          data.setdefault("youtube", {})["enabled"] = False
+          data.setdefault("rl", {})["enabled"] = False
+          p.write_text(json.dumps(data, indent=2) + "\n")
+          PY
+
+      - name: Render 20-second cartoon
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          YOUTUBE_PUBLISH: "false"
+          RENDER_BUDGET_SECONDS: "19200"
+          RENDER_CHUNK_FRAMES: "120"
+        run: |
+          if [ -z "$GROQ_API_KEY" ]; then
+            echo "::error::Add GROQ_API_KEY in repository Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          python3 scripts/main.py --genre "${{ inputs.genre }}" --duration-seconds 20 --no-rl
+
+      - name: Upload rendered MP4
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cartoon-20-seconds
+          path: output/*.mp4
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload render diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cartoon-20-seconds-diagnostics
+          path: |
+            temp/story.json
+            temp/plan.json
+            temp/physics_report.json
+            output/production_report.md
+          if-no-files-found: ignore
+          retention-days: 7
