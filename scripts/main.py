@@ -153,7 +153,7 @@ def prepare(args, settings, work_dir: Path) -> dict[str, Any]:
                    f"set props: {', '.join(assets['props']) or 'none'}")
     write_json({"pool": pool, "reason": pool_reason, "assets": assets}, work_dir / "cast_pool.json")
 
-    duration_seconds = 60  # every production is a 60-second Short
+    duration_seconds = int(args.duration_seconds) if args.duration_seconds is not None else 60
     generated = not (args.story_file or args.sample_story)
     attempts = 3 if generated else 1
     rl_guidance = None
@@ -290,9 +290,16 @@ def main() -> int:
     parser.add_argument("--publish-youtube", action="store_true")
     parser.add_argument("--youtube-privacy", choices=["private", "unlisted", "public"], default="")
     args = parser.parse_args()
+    # Honour short test renders (e.g. 20-second previews) instead of hard-coding 60s.
+    if args.duration_seconds is not None:
+        if args.duration_seconds < 1:
+            parser.error("--duration-seconds must be at least 1")
 
     settings = load_json(PROJECT_ROOT / "config" / "settings.json")
     work_dir = _path(args.work_dir) if args.work_dir else _path(settings.get("paths", {}).get("work_dir") or "temp")
+    if args.duration_seconds is not None:
+        # Duration is consumed by prepare(); keep the selected value in args for that stage.
+        pass
     work_dir.mkdir(parents=True, exist_ok=True)
 
     if args.render_scene:
