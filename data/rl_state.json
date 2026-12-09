@@ -1,1 +1,175 @@
-{"attributes":{},"scored_video_ids":[],"total_scored":0,"updated_at":null,"version":1}
+{
+  "attributes": {
+    "action": {
+      "idle": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      },
+      "pick_up": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      },
+      "point": {
+        "count": 1,
+        "last_reward": 0.55496,
+        "reward_sum": 0.55496
+      },
+      "walk": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      },
+      "wave": {
+        "count": 1,
+        "last_reward": 0.386209,
+        "reward_sum": 0.386209
+      }
+    },
+    "background": {
+      "beach": {
+        "count": 1,
+        "last_reward": 0.386209,
+        "reward_sum": 0.386209
+      },
+      "forest": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      },
+      "sunny_park": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      }
+    },
+    "background_category": {
+      "outdoor": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      }
+    },
+    "character": {
+      "eli": {
+        "count": 1,
+        "last_reward": 0.386209,
+        "reward_sum": 0.386209
+      },
+      "jasper": {
+        "count": 1,
+        "last_reward": 0.55496,
+        "reward_sum": 0.55496
+      },
+      "kai": {
+        "count": 1,
+        "last_reward": 0.386209,
+        "reward_sum": 0.386209
+      },
+      "lina": {
+        "count": 1,
+        "last_reward": 0.55496,
+        "reward_sum": 0.55496
+      },
+      "luna": {
+        "count": 1,
+        "last_reward": 0.386209,
+        "reward_sum": 0.386209
+      },
+      "nina": {
+        "count": 1,
+        "last_reward": 0.55496,
+        "reward_sum": 0.55496
+      }
+    },
+    "character_category": {
+      "human": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      }
+    },
+    "duration_bucket": {
+      "short_1m": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      }
+    },
+    "expression": {
+      "neutral": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      }
+    },
+    "first_action": {
+      "idle": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      },
+      "point": {
+        "count": 1,
+        "last_reward": 0.55496,
+        "reward_sum": 0.55496
+      },
+      "walk": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      }
+    },
+    "first_background_category": {
+      "outdoor": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      }
+    },
+    "first_expression": {
+      "neutral": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      }
+    },
+    "genre": {
+      "adventure": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      }
+    },
+    "music_mood": {
+      "adventure": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      }
+    },
+    "scene_count_bucket": {
+      "few_scenes": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      }
+    },
+    "voice_profile": {
+      "boy": {
+        "count": 2,
+        "last_reward": 0.386209,
+        "reward_sum": 0.941169
+      }
+    }
+  },
+  "last_newly_scored": 2,
+  "scored_video_ids": [
+    "p7Bqe6nh77w",
+    "th8juiXkQeY"
+  ],
+  "total_scored": 2,
+  "updated_at": "2026-12-09T07:49:01.236016Z",
+  "version": 1
+}

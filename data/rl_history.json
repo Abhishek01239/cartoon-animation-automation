@@ -52,11 +52,21 @@
         "boy"
       ]
     },
-    "metrics": null,
+    "metrics": {
+      "averageViewDuration": 48,
+      "averageViewPercentage": 80.04,
+      "comments": 0,
+      "estimatedMinutesWatched": 6,
+      "likes": 1,
+      "shares": 0,
+      "subscribersGained": 0,
+      "views": 21
+    },
     "privacy_status": "public",
     "published_at": "2026-12-05T00:35:45.181213Z",
-    "reward": null,
-    "scored": false,
+    "reward": 0.55496,
+    "scored": true,
+    "scored_at": "2026-12-09T07:49:01.236016Z",
     "title": "The Secret Map Adventure #Shorts",
     "url": "https://youtu.be/p7Bqe6nh77w",
     "video_id": "p7Bqe6nh77w"
@@ -114,11 +124,21 @@
         "boy"
       ]
     },
-    "metrics": null,
+    "metrics": {
+      "averageViewDuration": 25,
+      "averageViewPercentage": 41.26,
+      "comments": 0,
+      "estimatedMinutesWatched": 138,
+      "likes": 9,
+      "shares": 1,
+      "subscribersGained": 0,
+      "views": 769
+    },
     "privacy_status": "public",
     "published_at": "2026-12-05T08:02:30.463343Z",
-    "reward": null,
-    "scored": false,
+    "reward": 0.386209,
+    "scored": true,
+    "scored_at": "2026-12-09T07:49:01.236016Z",
     "title": "The Golden Key Quest #Shorts",
     "url": "https://youtu.be/th8juiXkQeY",
     "video_id": "th8juiXkQeY"
@@ -187,5 +207,69 @@
     "title": "Rosie's Shiny Surprise #Shorts",
     "url": "https://youtu.be/QTK3oNCi6f4",
     "video_id": "QTK3oNCi6f4"
+  },
+  {
+    "attributes": {
+      "action": [
+        "walk",
+        "point",
+        "idle",
+        "unlock"
+      ],
+      "background": [
+        "house_street",
+        "home_living_room",
+        "mini_office"
+      ],
+      "background_category": [
+        "outdoor"
+      ],
+      "character": [
+        "rosie",
+        "nick",
+        "max"
+      ],
+      "character_category": [
+        "human"
+      ],
+      "duration_bucket": [
+        "short_1m"
+      ],
+      "expression": [
+        "neutral"
+      ],
+      "first_action": [
+        "walk",
+        "point"
+      ],
+      "first_background_category": [
+        "outdoor"
+      ],
+      "first_expression": [
+        "neutral"
+      ],
+      "genre": [
+        "adventure"
+      ],
+      "music_mood": [
+        "adventure"
+      ],
+      "scene_count_bucket": [
+        "few_scenes"
+      ],
+      "voice_profile": [
+        "girl",
+        "boy",
+        "boy2"
+      ]
+    },
+    "metrics": null,
+    "privacy_status": "public",
+    "published_at": "2026-12-09T07:49:05.555814Z",
+    "reward": null,
+    "scored": false,
+    "title": "Rosie\u2019s Sparkling Surprise #Shorts",
+    "url": "https://youtu.be/ZoiAnfeADcE",
+    "video_id": "ZoiAnfeADcE"
   }
 ]
