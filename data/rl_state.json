@@ -2,29 +2,34 @@
   "attributes": {
     "action": {
       "idle": {
-        "count": 2,
-        "last_reward": 0.386209,
-        "reward_sum": 0.941169
+        "count": 3,
+        "last_reward": 0.393388,
+        "reward_sum": 1.334557
       },
       "pick_up": {
-        "count": 2,
-        "last_reward": 0.386209,
-        "reward_sum": 0.941169
+        "count": 3,
+        "last_reward": 0.390982,
+        "reward_sum": 1.332151
       },
       "point": {
+        "count": 3,
+        "last_reward": 0.393388,
+        "reward_sum": 1.3393300000000001
+      },
+      "unlock": {
         "count": 1,
-        "last_reward": 0.55496,
-        "reward_sum": 0.55496
+        "last_reward": 0.393388,
+        "reward_sum": 0.393388
       },
       "walk": {
-        "count": 2,
-        "last_reward": 0.386209,
-        "reward_sum": 0.941169
+        "count": 4,
+        "last_reward": 0.393388,
+        "reward_sum": 1.7255390000000002
       },
       "wave": {
-        "count": 1,
-        "last_reward": 0.386209,
-        "reward_sum": 0.386209
+        "count": 2,
+        "last_reward": 0.390982,
+        "reward_sum": 0.777191
       }
     },
     "background": {
@@ -38,6 +43,21 @@
         "last_reward": 0.386209,
         "reward_sum": 0.941169
       },
+      "home_living_room": {
+        "count": 2,
+        "last_reward": 0.393388,
+        "reward_sum": 0.78437
+      },
+      "house_street": {
+        "count": 2,
+        "last_reward": 0.393388,
+        "reward_sum": 0.78437
+      },
+      "mini_office": {
+        "count": 2,
+        "last_reward": 0.393388,
+        "reward_sum": 0.78437
+      },
       "sunny_park": {
         "count": 2,
         "last_reward": 0.386209,
@@ -46,9 +66,9 @@
     },
     "background_category": {
       "outdoor": {
-        "count": 2,
-        "last_reward": 0.386209,
-        "reward_sum": 0.941169
+        "count": 4,
+        "last_reward": 0.393388,
+        "reward_sum": 1.7255390000000002
       }
     },
     "character": {
@@ -77,31 +97,46 @@
         "last_reward": 0.386209,
         "reward_sum": 0.386209
       },
+      "max": {
+        "count": 2,
+        "last_reward": 0.393388,
+        "reward_sum": 0.78437
+      },
+      "nick": {
+        "count": 2,
+        "last_reward": 0.393388,
+        "reward_sum": 0.78437
+      },
       "nina": {
         "count": 1,
         "last_reward": 0.55496,
         "reward_sum": 0.55496
+      },
+      "rosie": {
+        "count": 2,
+        "last_reward": 0.393388,
+        "reward_sum": 0.78437
       }
     },
     "character_category": {
       "human": {
-        "count": 2,
-        "last_reward": 0.386209,
-        "reward_sum": 0.941169
+        "count": 4,
+        "last_reward": 0.393388,
+        "reward_sum": 1.7255390000000002
       }
     },
     "duration_bucket": {
       "short_1m": {
-        "count": 2,
-        "last_reward": 0.386209,
-        "reward_sum": 0.941169
+        "count": 4,
+        "last_reward": 0.393388,
+        "reward_sum": 1.7255390000000002
       }
     },
     "expression": {
       "neutral": {
-        "count": 2,
-        "last_reward": 0.386209,
-        "reward_sum": 0.941169
+        "count": 4,
+        "last_reward": 0.393388,
+        "reward_sum": 1.7255390000000002
       }
     },
     "first_action": {
@@ -110,66 +145,83 @@
         "last_reward": 0.386209,
         "reward_sum": 0.941169
       },
-      "point": {
+      "pick_up": {
         "count": 1,
-        "last_reward": 0.55496,
-        "reward_sum": 0.55496
+        "last_reward": 0.390982,
+        "reward_sum": 0.390982
+      },
+      "point": {
+        "count": 3,
+        "last_reward": 0.393388,
+        "reward_sum": 1.3393300000000001
       },
       "walk": {
-        "count": 2,
-        "last_reward": 0.386209,
-        "reward_sum": 0.941169
+        "count": 4,
+        "last_reward": 0.393388,
+        "reward_sum": 1.7255390000000002
       }
     },
     "first_background_category": {
       "outdoor": {
-        "count": 2,
-        "last_reward": 0.386209,
-        "reward_sum": 0.941169
+        "count": 4,
+        "last_reward": 0.393388,
+        "reward_sum": 1.7255390000000002
       }
     },
     "first_expression": {
       "neutral": {
-        "count": 2,
-        "last_reward": 0.386209,
-        "reward_sum": 0.941169
+        "count": 4,
+        "last_reward": 0.393388,
+        "reward_sum": 1.7255390000000002
       }
     },
     "genre": {
       "adventure": {
-        "count": 2,
-        "last_reward": 0.386209,
-        "reward_sum": 0.941169
+        "count": 4,
+        "last_reward": 0.393388,
+        "reward_sum": 1.7255390000000002
       }
     },
     "music_mood": {
       "adventure": {
-        "count": 2,
-        "last_reward": 0.386209,
-        "reward_sum": 0.941169
+        "count": 4,
+        "last_reward": 0.393388,
+        "reward_sum": 1.7255390000000002
       }
     },
     "scene_count_bucket": {
       "few_scenes": {
-        "count": 2,
-        "last_reward": 0.386209,
-        "reward_sum": 0.941169
+        "count": 4,
+        "last_reward": 0.393388,
+        "reward_sum": 1.7255390000000002
       }
     },
     "voice_profile": {
       "boy": {
+        "count": 4,
+        "last_reward": 0.393388,
+        "reward_sum": 1.7255390000000002
+      },
+      "boy2": {
         "count": 2,
-        "last_reward": 0.386209,
-        "reward_sum": 0.941169
+        "last_reward": 0.393388,
+        "reward_sum": 0.78437
+      },
+      "girl": {
+        "count": 2,
+        "last_reward": 0.393388,
+        "reward_sum": 0.78437
       }
     }
   },
   "last_newly_scored": 2,
   "scored_video_ids": [
+    "QTK3oNCi6f4",
+    "ZoiAnfeADcE",
     "p7Bqe6nh77w",
     "th8juiXkQeY"
   ],
-  "total_scored": 2,
-  "updated_at": "2026-12-09T07:49:01.236016Z",
+  "total_scored": 4,
+  "updated_at": "2026-12-22T00:44:13.723787Z",
   "version": 1
 }

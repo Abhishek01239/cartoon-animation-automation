@@ -199,11 +199,21 @@
         "boy2"
       ]
     },
-    "metrics": null,
+    "metrics": {
+      "averageViewDuration": 26,
+      "averageViewPercentage": 44.25,
+      "comments": 0,
+      "estimatedMinutesWatched": 38,
+      "likes": 7,
+      "shares": 0,
+      "subscribersGained": 0,
+      "views": 268
+    },
     "privacy_status": "public",
     "published_at": "2026-12-07T22:38:39.208342Z",
-    "reward": null,
-    "scored": false,
+    "reward": 0.390982,
+    "scored": true,
+    "scored_at": "2026-12-22T00:44:13.723787Z",
     "title": "Rosie's Shiny Surprise #Shorts",
     "url": "https://youtu.be/QTK3oNCi6f4",
     "video_id": "QTK3oNCi6f4"
@@ -263,13 +273,89 @@
         "boy2"
       ]
     },
-    "metrics": null,
+    "metrics": {
+      "averageViewDuration": 29,
+      "averageViewPercentage": 47.87,
+      "comments": 0,
+      "estimatedMinutesWatched": 0,
+      "likes": 1,
+      "shares": 0,
+      "subscribersGained": 0,
+      "views": 3
+    },
     "privacy_status": "public",
     "published_at": "2026-12-09T07:49:05.555814Z",
-    "reward": null,
-    "scored": false,
+    "reward": 0.393388,
+    "scored": true,
+    "scored_at": "2026-12-22T00:44:13.723787Z",
     "title": "Rosie\u2019s Sparkling Surprise #Shorts",
     "url": "https://youtu.be/ZoiAnfeADcE",
     "video_id": "ZoiAnfeADcE"
+  },
+  {
+    "attributes": {
+      "action": [
+        "idle",
+        "point",
+        "walk"
+      ],
+      "background": [
+        "house_street",
+        "home_living_room",
+        "mini_office"
+      ],
+      "background_category": [
+        "outdoor"
+      ],
+      "character": [
+        "rosie",
+        "nick",
+        "max",
+        "arjun"
+      ],
+      "character_category": [
+        "human"
+      ],
+      "duration_bucket": [
+        "short_1m"
+      ],
+      "expression": [
+        "neutral"
+      ],
+      "first_action": [
+        "idle",
+        "point",
+        "walk"
+      ],
+      "first_background_category": [
+        "outdoor"
+      ],
+      "first_expression": [
+        "neutral"
+      ],
+      "genre": [
+        "mystery"
+      ],
+      "music_mood": [
+        "mystery"
+      ],
+      "scene_count_bucket": [
+        "few_scenes"
+      ],
+      "voice_profile": [
+        "girl",
+        "boy",
+        "boy2",
+        "little_boy"
+      ]
+    },
+    "metrics": null,
+    "privacy_status": "public",
+    "published_at": "2026-12-22T00:44:19.819082Z",
+    "reward": null,
+    "scored": false,
+    "title": "The Mystery of the Sparkling Pebble #Shorts",
+    "url": "https://youtu.be/mvEUl7HYMoY",
+    "video_id": "mvEUl7HYMoY"
   }
 ]
