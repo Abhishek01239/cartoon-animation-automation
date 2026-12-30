@@ -349,13 +349,86 @@
         "little_boy"
       ]
     },
-    "metrics": null,
+    "metrics": {
+      "averageViewDuration": 15,
+      "averageViewPercentage": 25.25,
+      "comments": 0,
+      "estimatedMinutesWatched": 20,
+      "likes": 1,
+      "shares": 0,
+      "subscribersGained": 0,
+      "views": 305
+    },
     "privacy_status": "public",
     "published_at": "2026-12-22T00:44:19.819082Z",
-    "reward": null,
-    "scored": false,
+    "reward": 0.26644,
+    "scored": true,
+    "scored_at": "2026-12-30T18:28:09.936167Z",
     "title": "The Mystery of the Sparkling Pebble #Shorts",
     "url": "https://youtu.be/mvEUl7HYMoY",
     "video_id": "mvEUl7HYMoY"
+  },
+  {
+    "attributes": {
+      "action": [
+        "idle",
+        "point",
+        "pick_up"
+      ],
+      "background": [
+        "house_street",
+        "city_loft",
+        "mini_office"
+      ],
+      "background_category": [
+        "outdoor"
+      ],
+      "character": [
+        "rosie",
+        "nick",
+        "max"
+      ],
+      "character_category": [
+        "human"
+      ],
+      "duration_bucket": [
+        "short_1m"
+      ],
+      "expression": [
+        "neutral"
+      ],
+      "first_action": [
+        "idle",
+        "point"
+      ],
+      "first_background_category": [
+        "outdoor"
+      ],
+      "first_expression": [
+        "neutral"
+      ],
+      "genre": [
+        "fantasy"
+      ],
+      "music_mood": [
+        "fantasy"
+      ],
+      "scene_count_bucket": [
+        "few_scenes"
+      ],
+      "voice_profile": [
+        "girl",
+        "boy",
+        "boy2"
+      ]
+    },
+    "metrics": null,
+    "privacy_status": "public",
+    "published_at": "2026-12-30T18:28:16.457868Z",
+    "reward": null,
+    "scored": false,
+    "title": "Rosie\u2019s Sparkling Surprise Quest #Shorts",
+    "url": "https://youtu.be/cFsPGQRIn2c",
+    "video_id": "cFsPGQRIn2c"
   }
 ]
