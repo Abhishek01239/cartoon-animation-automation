@@ -430,5 +430,69 @@
     "title": "Rosie\u2019s Sparkling Surprise Quest #Shorts",
     "url": "https://youtu.be/cFsPGQRIn2c",
     "video_id": "cFsPGQRIn2c"
+  },
+  {
+    "attributes": {
+      "action": [
+        "idle",
+        "pick_up",
+        "point",
+        "unlock"
+      ],
+      "background": [
+        "house_street",
+        "home_living_room",
+        "mini_office"
+      ],
+      "background_category": [
+        "outdoor"
+      ],
+      "character": [
+        "rosie",
+        "nick",
+        "max"
+      ],
+      "character_category": [
+        "human"
+      ],
+      "duration_bucket": [
+        "short_1m"
+      ],
+      "expression": [
+        "neutral"
+      ],
+      "first_action": [
+        "idle",
+        "pick_up"
+      ],
+      "first_background_category": [
+        "outdoor"
+      ],
+      "first_expression": [
+        "neutral"
+      ],
+      "genre": [
+        "mystery"
+      ],
+      "music_mood": [
+        "mystery"
+      ],
+      "scene_count_bucket": [
+        "few_scenes"
+      ],
+      "voice_profile": [
+        "girl",
+        "boy",
+        "boy2"
+      ]
+    },
+    "metrics": null,
+    "privacy_status": "public",
+    "published_at": "2027-01-02T01:08:35.920802Z",
+    "reward": null,
+    "scored": false,
+    "title": "The Mystery of the Shimmering Key #Shorts",
+    "url": "https://youtu.be/6rWf38i8CbI",
+    "video_id": "6rWf38i8CbI"
   }
 ]
